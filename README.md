@@ -62,6 +62,7 @@ O Street Fighter X Tekken do PS Vita rodando **nativo** no Android: o código AR
 | 🎮 **Lançador** | visual do PS Vita, troféus, idiomas, proporção da tela, drivers de vídeo e apoio ao projeto |
 | 🔄 **Atualização automática** | o botão **Atualizações** mostra a versão instalada e busca a nova; o lançador também confere sozinho, baixa das releases com barra de progresso e instala (Android 12 ou mais novo) |
 | 🧩 **Mods** | mods de roupa do SFxT de PC entram sozinhos: são convertidos para o formato do Vita na abertura do jogo e vão para as vagas Trocada e Alternativa (a roupa original fica) |
+| 📦 **Pacotes extras** | o lançador baixa e instala das releases as **texturas HD** (painel **Tela**) e o **pack de mods** (tela **Mods**), sem guardar o .zip e continuando de onde parou se a internet cair |
 | 🕹️ **Controles na tela** | com toque e controles físicos; menus do jogo por toque |
 | 🖼️ **Gráficos** | resolução interna, ampliação FSR, nitidez, contorno e desfoque da versão de PS3, texturas HD, limite de 30 ou 60 FPS |
 | 🏆 **Troféus** | notificação durante o jogo e lista completa no lançador |
@@ -137,6 +138,7 @@ PS Vita's Street Fighter X Tekken running **natively** on Android: the game's AR
 | 🎮 **Launcher** | PS Vita look, trophies, languages, aspect ratio, video drivers and project support |
 | 🔄 **Auto update** | the **Updates** button shows the installed version and checks for a new one; the launcher also checks by itself, downloads from the releases with a progress bar and installs it (Android 12 or newer) |
 | 🧩 **Mods** | PC SFxT costume mods just work: they are converted to the Vita format when the game starts and go to the Swap and Alternate slots (the original costume stays) |
+| 📦 **Extra packages** | the launcher downloads and installs the **HD textures** (**Screen** panel) and the **mod pack** (**Mods** screen) from the releases, without keeping the .zip and resuming where it stopped if the connection drops |
 | 🕹️ **Touch controls** | touch and physical controllers; in-game menus by touch |
 | 🖼️ **Graphics** | internal resolution, FSR upscaling, sharpness, PS3-version outline and depth of field, HD textures, 30 or 60 FPS cap |
 | 🏆 **Trophies** | in-game notification and a full list in the launcher |

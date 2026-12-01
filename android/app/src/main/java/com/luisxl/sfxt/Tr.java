@@ -219,6 +219,57 @@ final class Tr {
         p("Mudar posições", "Move controls", "Cambiar posiciones", "Déplacer les commandes", "Positionen ändern", "Sposta comandi");
         p("Posições originais", "Default positions", "Posiciones originales", "Positions d'origine", "Standardpositionen", "Posizioni originali");
         p("Sair do jogo", "Quit game", "Salir del juego", "Quitter le jeu", "Spiel beenden", "Esci dal gioco");
+        // atualização pelas releases
+        p("Versão ", "Version ", "Versión ", "Version ", "Version ", "Versione ");
+        p("  ·  buscar atualizações", "  ·  check for updates", "  ·  buscar actualizaciones", "  ·  rechercher des mises à jour", "  ·  nach Updates suchen", "  ·  cerca aggiornamenti");
+        p("Já estou buscando atualizações", "Already checking for updates", "Ya estoy buscando actualizaciones", "Recherche de mises à jour déjà en cours", "Suche bereits nach Updates", "Sto già cercando aggiornamenti");
+        p(": buscando atualizações...", ": checking for updates...", ": buscando actualizaciones...", " : recherche de mises à jour...", ": suche nach Updates...", ": cerco aggiornamenti...");
+        p("não deu para verificar", "could not check", "no se pudo verificar", "vérification impossible", "Prüfung nicht möglich", "impossibile verificare");
+        p(": não deu para verificar (", ": could not check (", ": no se pudo verificar (", " : vérification impossible (", ": Prüfung nicht möglich (", ": impossibile verificare (");
+        p("atualizado", "up to date", "actualizado", "à jour", "aktuell", "aggiornato");
+        p(": já é a mais nova", ": already the latest", ": ya es la más nueva", " : déjà la plus récente", ": bereits die neueste", ": è già la più recente");
+        p("versão nova ", "new version ", "versión nueva ", "nouvelle version ", "neue Version ", "nuova versione ");
+        p("Versão nova ", "New version ", "Versión nueva ", "Nouvelle version ", "Neue Version ", "Nuova versione ");
+        p(": permita instalar apps deste app e toque de novo em Atualizações", ": allow this app to install apps and tap Updates again", ": permite instalar apps desde esta app y toca de nuevo en Actualizaciones", " : autorisez cette appli à installer des applis et touchez à nouveau Mises à jour", ": erlaube dieser App, Apps zu installieren, und tippe erneut auf Updates", ": consenti a questa app di installare app e tocca di nuovo Aggiornamenti");
+        p("Baixando a atualização ", "Downloading update ", "Descargando la actualización ", "Téléchargement de la mise à jour ", "Lade Update ", "Scarico l'aggiornamento ");
+        p("A atualização não instalou: ", "The update did not install: ", "La actualización no se instaló: ", "La mise à jour ne s'est pas installée : ", "Das Update wurde nicht installiert: ", "L'aggiornamento non si è installato: ");
+        p("a atualização falhou", "the update failed", "la actualización falló", "la mise à jour a échoué", "das Update ist fehlgeschlagen", "l'aggiornamento non è riuscito");
+        p("A atualização falhou: ", "The update failed: ", "La actualización falló: ", "La mise à jour a échoué : ", "Das Update ist fehlgeschlagen: ", "L'aggiornamento non è riuscito: ");
+        p("nenhuma versão publicada para baixar", "no published version to download", "no hay versión publicada para descargar", "aucune version publiée à télécharger", "keine veröffentlichte Version zum Herunterladen", "nessuna versione pubblicata da scaricare");
+        p("sem conexão com o GitHub", "no connection to GitHub", "sin conexión con GitHub", "pas de connexion à GitHub", "keine Verbindung zu GitHub", "nessuna connessione a GitHub");
+        p("download incompleto", "incomplete download", "descarga incompleta", "téléchargement incomplet", "unvollständiger Download", "download incompleto");
+        // mods
+        p("Desligar todos", "Turn all off", "Desactivar todos", "Tout désactiver", "Alle ausschalten", "Disattiva tutti");
+        p("Nenhum mod ligado: o jogo abre como o original", "No mod on: the game starts as the original", "Ningún mod activo: el juego abre como el original", "Aucun mod activé : le jeu démarre comme l'original", "Kein Mod aktiv: das Spiel startet wie das Original", "Nessun mod attivo: il gioco si avvia come l'originale");
+        p("Desliga os ", "Turns off the ", "Desactiva los ", "Désactive les ", "Schaltet die ", "Disattiva i ");
+        p(" mods ligados (os arquivos ficam; dá para ligar de novo um por um)", " mods that are on (the files stay; you can turn them on again one by one)", " mods activos (los archivos se quedan; puedes activarlos de nuevo uno por uno)", " mods activés (les fichiers restent ; vous pouvez les réactiver un par un)", " aktiven Mods aus (die Dateien bleiben; du kannst sie einzeln wieder einschalten)", " mod attivi (i file restano; puoi riattivarli uno per uno)");
+        p("Nenhum mod estava ligado", "No mod was on", "Ningún mod estaba activo", "Aucun mod n'était activé", "Kein Mod war aktiv", "Nessun mod era attivo");
+        p(" mods desligados (vale na próxima abertura do jogo)", " mods turned off (applies the next time the game starts)", " mods desactivados (se aplica la próxima vez que abras el juego)", " mods désactivés (appliqué au prochain lancement du jeu)", " Mods ausgeschaltet (gilt beim nächsten Spielstart)", " mod disattivati (vale al prossimo avvio del gioco)");
+        // pacotes extras das releases
+        p("Espere o download terminar", "Wait for the download to finish", "Espera a que termine la descarga", "Attendez la fin du téléchargement", "Warte, bis der Download fertig ist", "Attendi la fine del download");
+        p("Ache a pasta do jogo antes", "Find the game folder first", "Encuentra primero la carpeta del juego", "Trouvez d'abord le dossier du jeu", "Finde zuerst den Spielordner", "Trova prima la cartella del gioco");
+        p("Procurando ", "Looking for ", "Buscando ", "Recherche de ", "Suche ", "Cerco ");
+        p("falta espaço: precisa de ", "not enough space: needs ", "falta espacio: necesita ", "espace insuffisant : il faut ", "zu wenig Speicher: benötigt ", "spazio insufficiente: servono ");
+        p(", livres ", ", free ", ", libres ", ", libres ", ", frei ", ", liberi ");
+        p(" instalado: ", " installed: ", " instalado: ", " installé : ", " installiert: ", " installato: ");
+        p(" arquivos novos (", " new files (", " archivos nuevos (", " nouveaux fichiers (", " neue Dateien (", " file nuovi (");
+        p(" não instalou: ", " did not install: ", " no se instaló: ", " ne s'est pas installé : ", " wurde nicht installiert: ", " non si è installato: ");
+        p(" (toque de novo para continuar de onde parou)", " (tap again to resume where it stopped)", " (toca de nuevo para seguir donde se quedó)", " (touchez à nouveau pour reprendre où il s'est arrêté)", " (tippe erneut, um dort weiterzumachen, wo es aufgehört hat)", " (tocca di nuovo per riprendere da dove si è fermato)");
+        p("Texturas HD já instaladas; liga e desliga no menu do jogo", "HD textures already installed; toggle them in the game menu", "Texturas HD ya instaladas; se activan en el menú del juego", "Textures HD déjà installées ; activables dans le menu du jeu", "HD-Texturen bereits installiert; im Spielmenü ein- und ausschalten", "Texture HD già installate; si attivano nel menu del gioco");
+        p("Texturas HD: quase 6 GB pela internet (use Wi-Fi). Toque de novo para baixar e instalar", "HD textures: almost 6 GB over the internet (use Wi-Fi). Tap again to download and install", "Texturas HD: casi 6 GB por internet (usa Wi-Fi). Toca de nuevo para descargar e instalar", "Textures HD : presque 6 Go par internet (utilisez le Wi-Fi). Touchez à nouveau pour télécharger et installer", "HD-Texturen: fast 6 GB über das Internet (WLAN nutzen). Erneut tippen zum Herunterladen und Installieren", "Texture HD: quasi 6 GB via internet (usa il Wi-Fi). Tocca di nuovo per scaricare e installare");
+        p("O pack de mods já está instalado; ligue e desligue cada um aqui", "The mod pack is already installed; turn each one on and off here", "El pack de mods ya está instalado; activa y desactiva cada uno aquí", "Le pack de mods est déjà installé ; activez et désactivez chacun ici", "Das Mod-Paket ist bereits installiert; schalte hier jeden einzeln ein und aus", "Il pack di mod è già installato; attiva e disattiva ciascuno qui");
+        p("Pack de mods", "Mod pack", "Pack de mods", "Pack de mods", "Mod-Paket", "Pack di mod");
+        p("  ·  toque para conferir pelas releases", "  ·  tap to check against the releases", "  ·  toca para comprobar con las releases", "  ·  touchez pour vérifier avec les releases", "  ·  tippe zum Abgleich mit den Releases", "  ·  tocca per verificare con le release");
+        p("Não instaladas: toque para baixar e instalar (quase 6 GB, use Wi-Fi)", "Not installed: tap to download and install (almost 6 GB, use Wi-Fi)", "No instaladas: toca para descargar e instalar (casi 6 GB, usa Wi-Fi)", "Non installées : touchez pour télécharger et installer (presque 6 Go, utilisez le Wi-Fi)", "Nicht installiert: tippe zum Herunterladen und Installieren (fast 6 GB, WLAN nutzen)", "Non installate: tocca per scaricare e installare (quasi 6 GB, usa il Wi-Fi)");
+        p("Baixar o pack de mods", "Download the mod pack", "Descargar el pack de mods", "Télécharger le pack de mods", "Mod-Paket herunterladen", "Scarica il pack di mod");
+        p("Já instalado (pasta mods/SFxT-Mods-Pack)", "Already installed (folder mods/SFxT-Mods-Pack)", "Ya instalado (carpeta mods/SFxT-Mods-Pack)", "Déjà installé (dossier mods/SFxT-Mods-Pack)", "Bereits installiert (Ordner mods/SFxT-Mods-Pack)", "Già installato (cartella mods/SFxT-Mods-Pack)");
+        p("Roupas prontas das releases do projeto: baixa e instala aqui", "Ready-made costumes from the project releases: downloads and installs here", "Trajes listos de las releases del proyecto: se descargan e instalan aquí", "Costumes prêts des releases du projet : téléchargés et installés ici", "Fertige Kostüme aus den Projekt-Releases: werden hier geladen und installiert", "Costumi pronti dalle release del progetto: si scaricano e installano qui");
+        p("Instalado", "Installed", "Instalado", "Installé", "Installiert", "Installato");
+        p("o pacote ainda não está nas releases", "the package is not in the releases yet", "el paquete aún no está en las releases", "le paquet n'est pas encore dans les releases", "das Paket ist noch nicht in den Releases", "il pacchetto non è ancora nelle release");
+        p("não deu para criar ", "could not create ", "no se pudo crear ", "impossible de créer ", "konnte nicht erstellen: ", "impossibile creare ");
+        p("arquivo incompleto: ", "incomplete file: ", "archivo incompleto: ", "fichier incomplet : ", "unvollständige Datei: ", "file incompleto: ");
+        p("não deu para gravar ", "could not write ", "no se pudo guardar ", "impossible d'écrire ", "konnte nicht schreiben: ", "impossibile scrivere ");
+        p("zip com caminho fora da pasta", "zip with a path outside the folder", "zip con una ruta fuera de la carpeta", "zip avec un chemin hors du dossier", "Zip mit Pfad außerhalb des Ordners", "zip con un percorso fuori dalla cartella");
     }
 
     private Tr() {}

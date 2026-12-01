@@ -350,8 +350,9 @@ public final class LauncherActivity extends Activity {
         // Confere a release mais nova; com versão nova, baixa e instala sozinha. Automática uma vez por abertura do
         // lançador (sem avisos se não houver o que fazer); pelo botão, sempre, e diz o resultado.
         void conferirAtualizacao(boolean manual) {
-            if (buscandoAtu) {
-                if (manual) Toast.makeText(act, Tr.t("Já estou buscando atualizações"), Toast.LENGTH_SHORT).show();
+            if (buscandoAtu || baixandoExtra) {
+                if (manual) Toast.makeText(act, baixandoExtra ? Tr.t("Espere o download terminar")
+                        : Tr.t("Já estou buscando atualizações"), Toast.LENGTH_SHORT).show();
                 return;
             }
             if (!manual && checouAtu) return;
@@ -405,6 +406,105 @@ public final class LauncherActivity extends Activity {
                     postInvalidate();
                 }
             }, "atualizacao").start();
+        }
+
+        // ---------------------------------------------------------------- pacotes extras (Extras.java)
+        private volatile boolean baixandoExtra;
+        private long confirmaTex;
+        private boolean texCompletas, packPronto; // lidos de data/vitart_extras.txt ao contar as texturas / listar os mods // 1º toque nas texturas HD: pede o 2º para começar (são quase 6 GB)
+
+        private String gb(long b) {
+            return b >= (1L << 30) ? String.format(java.util.Locale.US, "%.1f GB", b / (double) (1L << 30)).replace('.', ',')
+                    : (b >> 20) + " MB";
+        }
+
+        // Baixa as partes do pacote e extrai cada uma em destino enquanto chega; no fim, fim() na thread da tela.
+        void baixarExtra(final String prefixo, final File destino, final String rotulo, final Runnable fim) {
+            if (raiz == null) {
+                Toast.makeText(act, Tr.t("Ache a pasta do jogo antes"), Toast.LENGTH_LONG).show();
+                return;
+            }
+            if (buscandoAtu || baixandoExtra) {
+                Toast.makeText(act, Tr.t("Espere o download terminar"), Toast.LENGTH_SHORT).show();
+                return;
+            }
+            baixandoExtra = true;
+            final File r = raiz;
+            etapaAtu = Tr.t("Procurando ") + rotulo;
+            feitoAtu = totalAtu = 0;
+            invalidate();
+            act.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            new Thread(() -> {
+                String msg;
+                try {
+                    String[] erro = {null};
+                    List<Atualizador.Asset> partes = Extras.achar(prefixo, erro);
+                    if (partes == null) throw new Exception(erro[0]);
+                    long total = 0, falta = 0;
+                    for (Atualizador.Asset a : partes) {
+                        total += a.tamanho;
+                        if (!Extras.anotada(r, a)) falta += a.tamanho;
+                    }
+                    long livre = r.getUsableSpace(), precisa = Math.max(0, falta - Extras.tamanhoDe(destino)) + (64L << 20);
+                    if (livre < precisa)
+                        throw new Exception(Tr.t("falta espaço: precisa de ") + gb(precisa) + Tr.t(", livres ") + gb(livre));
+                    long[] feito = {0};
+                    totalAtu = total;
+                    int arquivos = 0;
+                    for (int i = 0; i < partes.size(); i++) {
+                        Atualizador.Asset a = partes.get(i);
+                        if (Extras.anotada(r, a)) { // parte pronta numa tentativa anterior
+                            feito[0] += a.tamanho;
+                            feitoAtu = feito[0];
+                            continue;
+                        }
+                        etapaAtu = Tr.t("Baixando ") + rotulo + (partes.size() > 1 ? " " + (i + 1) + "/" + partes.size() : "");
+                        postInvalidate();
+                        arquivos += Extras.baixarExtrair(r, a, destino, feito, total, (f, t) -> {
+                            feitoAtu = f;
+                            postInvalidate();
+                        });
+                    }
+                    Extras.marcarCompleto(r, prefixo);
+                    msg = rotulo + Tr.t(" instalado: ") + arquivos + Tr.t(" arquivos novos (") + gb(total) + ")";
+                } catch (Exception e) {
+                    msg = rotulo + Tr.t(" não instalou: ") + e.getMessage() + Tr.t(" (toque de novo para continuar de onde parou)");
+                } finally {
+                    etapaAtu = null;
+                    baixandoExtra = false;
+                }
+                final String m = msg;
+                post(() -> {
+                    act.getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                    Toast.makeText(act, m, Toast.LENGTH_LONG).show();
+                    if (fim != null) fim.run();
+                    invalidate();
+                });
+            }, "extra").start();
+        }
+
+        private void baixarTexturas() {
+            if (raiz != null && Extras.completo(raiz, Extras.TEXTURAS)) {
+                Toast.makeText(act, Tr.t("Texturas HD já instaladas; liga e desliga no menu do jogo"), Toast.LENGTH_LONG).show();
+                return;
+            }
+            long agora = android.os.SystemClock.uptimeMillis();
+            if (!baixandoExtra && agora - confirmaTex > 6000) {
+                confirmaTex = agora;
+                Toast.makeText(act, Tr.t("Texturas HD: quase 6 GB pela internet (use Wi-Fi). Toque de novo para baixar e instalar"),
+                        Toast.LENGTH_LONG).show();
+                return;
+            }
+            confirmaTex = 0;
+            baixarExtra(Extras.TEXTURAS, new File(raiz, "data/texpack_vita3k"), Tr.t("Texturas HD"), () -> texturasHd = -1); // conta de novo
+        }
+
+        private void baixarPackMods() {
+            if (raiz != null && Extras.completo(raiz, Extras.MODS)) {
+                Toast.makeText(act, Tr.t("O pack de mods já está instalado; ligue e desligue cada um aqui"), Toast.LENGTH_LONG).show();
+                return;
+            }
+            baixarExtra(Extras.MODS, new File(Mods.pasta(raiz), "SFxT-Mods-Pack"), Tr.t("Pack de mods"), this::recarregarMods);
         }
 
         // a barra da atualização no alto, no meio (só enquanto baixa)
@@ -588,6 +688,7 @@ public final class LauncherActivity extends Activity {
                     rolagemM = 0;
                     seguirM = true;
                     listaMods = Mods.listar(raiz);
+                    packPronto = Extras.completo(raiz, Extras.MODS);
                     invalidate();
                     return;
                 case F_IDIOMA:
@@ -620,8 +721,8 @@ public final class LauncherActivity extends Activity {
             if (drivers) { telaDrivers(c, w, h); return; }
             if (trofeus) { telaTrofeus(c, w, h); return; }
             if (idiomas) { telaIdiomas(c, w, h); return; }
-            if (mods) { telaMods(c, w, h); return; }
-            if (telaOp) { telaProporcao(c, w, h); return; }
+            if (mods) { telaMods(c, w, h); barraAtualizacao(c, w); return; }
+            if (telaOp) { telaProporcao(c, w, h); barraAtualizacao(c, w); return; }
             if (apoio) { telaApoio(c, w, h); return; }
             cartoes(c, p);
             atalhos(c, w);
@@ -1527,6 +1628,7 @@ public final class LauncherActivity extends Activity {
 
         void recarregarMods() {
             if (raiz != null) listaMods = Mods.listar(raiz);
+            packPronto = raiz != null && Extras.completo(raiz, Extras.MODS);
             invalidate();
         }
 
@@ -1542,7 +1644,7 @@ public final class LauncherActivity extends Activity {
                     + Tr.t("  ·  a Original fica sempre  ·  pasta ") + Pastas.NOME + "/mods";
             float y0 = folha(c, w, h, false, Tr.t("Mods"), sub);
             float alt = 58 * dp, x = folhaR.left + 16 * dp, largura = folhaR.width() - 32 * dp, baixo = folhaR.bottom - 16 * dp;
-            int n = listaMods.size() + 2; // 1ª linha: desligar todos; depois os mods; no fim: instalar de um .zip
+            int n = listaMods.size() + 3; // 1ª linha: desligar todos; depois os mods; no fim: baixar o pack e instalar de um .zip
             areaM.set(x, y0, x + largura, baixo);
             maxRolagemM = Math.max(0, n * alt - (baixo - y0));
             if (seguirM) { // controle: a linha escolhida fica à vista
@@ -1571,6 +1673,13 @@ public final class LauncherActivity extends Activity {
                     String selo = m.estado == 0 ? Tr.t("Desligado") : m.vaga == 2 ? Tr.t("Trocada") : m.vaga == 3 ? Tr.t("Alternativa") : Tr.t("Sem vaga");
                     int cor = m.estado == 0 ? 0xFF8A8F98 : m.vaga == 0 ? Estilo.LARANJA : Estilo.AZUL;
                     linhaLista(c, r, i == escolhido, i == n - 1, m.nome, det, selo, cor, false);
+                } else if (i == n - 2) {
+                    boolean pronto = packPronto;
+                    linhaLista(c, r, i == escolhido, false, Tr.t("Baixar o pack de mods"),
+                            baixandoExtra && etapaAtu != null ? etapaAtu
+                                    : pronto ? Tr.t("Já instalado (pasta mods/SFxT-Mods-Pack)")
+                                    : Tr.t("Roupas prontas das releases do projeto: baixa e instala aqui"),
+                            pronto ? Tr.t("Instalado") : null, pronto ? Estilo.VERDE : Estilo.AZUL, false);
                 } else {
                     linhaLista(c, r, i == escolhido, true, Tr.t("Adicionar mod (.zip)"),
                             listaMods.isEmpty() ? Tr.t("Nenhum mod ainda: escolha o .zip do mod de PC ou copie a pasta para mods/")
@@ -1611,7 +1720,8 @@ public final class LauncherActivity extends Activity {
         // o toque passa por: automática -> Trocada -> Alternativa -> desligado -> automática
         private void escolherMod() {
             if (escolhido == 0) { desligarTodos(); return; }
-            if (escolhido - 1 >= listaMods.size()) { act.escolherZipMod(); return; }
+            if (escolhido - 1 == listaMods.size()) { baixarPackMods(); return; }
+            if (escolhido - 1 > listaMods.size()) { act.escolherZipMod(); return; }
             Mods.Mod m = listaMods.get(escolhido - 1);
             m.estado = m.estado == 1 ? 2 : m.estado == 2 ? 3 : m.estado == 3 ? 0 : 1;
             m.ligado = m.estado != 0;
@@ -1677,10 +1787,13 @@ public final class LauncherActivity extends Activity {
                 String nome, det, selo = null;
                 int cor = Estilo.AZUL;
                 if (i == n - 1) { // texturas HD: o pack do Vita3K copiado para a pasta (liga e desliga no menu do jogo)
+                    if (texturasHd < 0) texCompletas = Extras.completo(raiz, Extras.TEXTURAS);
                     if (texturasHd < 0) texturasHd = contarPng(new File(raiz, "data/texpack_vita3k/sfxt"), 100000);
                     nome = Tr.t("Texturas HD");
-                    det = texturasHd > 0 ? texturasHd + Tr.t(" texturas em data/texpack_vita3k/sfxt  ·  liga e desliga no menu do jogo")
-                            : Tr.t("Não instaladas: copie o pack do Vita3K para data/texpack_vita3k/sfxt");
+                    det = baixandoExtra && etapaAtu != null ? etapaAtu
+                            : texturasHd > 0 ? texturasHd + Tr.t(" texturas em data/texpack_vita3k/sfxt  ·  liga e desliga no menu do jogo")
+                                    + (texCompletas ? "" : Tr.t("  ·  toque para conferir pelas releases"))
+                            : Tr.t("Não instaladas: toque para baixar e instalar (quase 6 GB, use Wi-Fi)");
                     if (texturasHd > 0) { selo = Tr.t("Instaladas"); cor = Estilo.VERDE; }
                 } else {
                     String[] o = Opcoes.PROPORCOES[i];
@@ -1709,7 +1822,7 @@ public final class LauncherActivity extends Activity {
         }
 
         private void escolherProporcao() {
-            if (escolhido >= Opcoes.PROPORCOES.length) return; // a linha das texturas é só informação
+            if (escolhido >= Opcoes.PROPORCOES.length) { baixarTexturas(); return; } // a linha das texturas HD
             Opcoes.gravar(raiz, Opcoes.PROPORCAO, Opcoes.PROPORCOES[escolhido][0]);
             Toast.makeText(act, Tr.t("Proporção: ") + Tr.t(Opcoes.PROPORCOES[escolhido][1]) + Tr.t(" (vale na próxima abertura do jogo)"), Toast.LENGTH_SHORT).show();
             invalidate();
@@ -2675,7 +2788,7 @@ public final class LauncherActivity extends Activity {
                 }
             }
             if (mods) {
-                int n = listaMods.size() + 2;
+                int n = listaMods.size() + 3;
                 switch (k) {
                     case KeyEvent.KEYCODE_DPAD_UP: escolhido = (escolhido + n - 1) % n; seguirM = true; invalidate(); return true;
                     case KeyEvent.KEYCODE_DPAD_DOWN: escolhido = (escolhido + 1) % n; seguirM = true; invalidate(); return true;
