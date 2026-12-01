@@ -23,12 +23,12 @@ import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
-// Pacotes extras das releases do GitHub (texturas HD e o pack de mods), baixados e extraídos direto na pasta do jogo,
-// sem guardar o .zip (as texturas têm quase 6 GB). Vale a release mais nova que traga o pacote: uma release só com o APK
+// Pacote extra das releases do GitHub em claro (o pack de mods; as texturas HD vêm cifradas pelo Instalador), baixado e
+// extraído direto na pasta do jogo, sem guardar o .zip. Vale a release mais nova que traga o pacote: uma release só com o APK
 // continua usando os pacotes da anterior. Cada parte terminada fica anotada em data/vitart_extras.txt: se a internet
 // cair, a próxima tentativa pula as partes prontas e, dentro da parte, os arquivos que já estão inteiros.
 final class Extras {
-    static final String TEXTURAS = "SFxT-Texturas-HD-parte", MODS = "SFxT-Mods-Pack";
+    static final String MODS = "SFxT-Mods-Pack";
     private static final String ANOTACOES = "data/vitart_extras.txt";
 
     // as partes do pacote (ordenadas pelo nome) na release mais nova que o tenha; null = não achou (motivo em erro[0])

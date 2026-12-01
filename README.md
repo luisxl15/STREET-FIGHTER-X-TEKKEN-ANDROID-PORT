@@ -53,7 +53,7 @@ valor ajuda:
 
 O Street Fighter X Tekken do PS Vita rodando **nativo** no Android: o código ARM do jogo foi recompilado para C e roda sobre o runtime **vitart**, com a GPU do Vita (GXM) traduzida para **Vulkan**. Não há emulação. É a mesma base do porte do God of War Collection para Android.
 
-**Nada do jogo está neste repositório nem no APK.** Você precisa do seu próprio jogo: a pasta `Street Fighter X Tekken` com o jogo (PCSE00005, com o patch oficial) montada a partir da sua cópia.
+**Nada do jogo está neste repositório nem no APK.** Você precisa do seu próprio jogo: o PKG americano (PCSE00005) e o `work.bin` da sua licença. Os pacotes das releases (textos traduzidos, shaders e texturas HD) são cifrados e só abrem com esses dois arquivos.
 
 ### Recursos
 
@@ -62,7 +62,8 @@ O Street Fighter X Tekken do PS Vita rodando **nativo** no Android: o código AR
 | 🎮 **Lançador** | visual do PS Vita, troféus, idiomas, proporção da tela, drivers de vídeo e apoio ao projeto |
 | 🔄 **Atualização automática** | o botão **Atualizações** mostra a versão instalada e busca a nova; o lançador também confere sozinho, baixa das releases com barra de progresso e instala (Android 12 ou mais novo) |
 | 🧩 **Mods** | mods de roupa do SFxT de PC entram sozinhos: são convertidos para o formato do Vita na abertura do jogo e vão para as vagas Trocada e Alternativa (a roupa original fica) |
-| 📦 **Pacotes extras** | o lançador baixa e instala das releases as **texturas HD** (painel **Tela**) e o **pack de mods** (tela **Mods**), sem guardar o .zip e continuando de onde parou se a internet cair |
+| 📥 **Instalador** | tira o jogo do seu PKG com o seu `work.bin` e baixa os dados cifrados das releases, gravando enquanto baixa (sem pedir o dobro de espaço) e continuando de onde parou se a internet cair |
+| 📦 **Extras** | **texturas HD** (painel **Tela**, cifradas como os dados) e o **pack de mods** (tela **Mods**), baixados e instalados pelo lançador |
 | 🕹️ **Controles na tela** | com toque e controles físicos; menus do jogo por toque |
 | 🖼️ **Gráficos** | resolução interna, ampliação FSR, nitidez, contorno e desfoque da versão de PS3, texturas HD, limite de 30 ou 60 FPS |
 | 🏆 **Troféus** | notificação durante o jogo e lista completa no lançador |
@@ -71,9 +72,11 @@ O Street Fighter X Tekken do PS Vita rodando **nativo** no Android: o código AR
 ### Como instalar
 
 1. Baixe o APK em **[Releases](../../releases)** e instale.
-2. Abra o app e permita o acesso aos arquivos.
-3. Copie a pasta `Street Fighter X Tekken` para a raiz do armazenamento, `Download` ou `Documents`. Se o lançador não achar, use **Escolher pasta**.
+2. Ponha no celular o PKG americano do jogo (PCSE00005, 2,2 GB) e o `work.bin` da sua licença, na raiz do armazenamento, em `Download` ou em `Documents`.
+3. Abra o app, permita o acesso aos arquivos e toque em **Instalar o jogo**. O lançador acha os dois arquivos (ou toque para escolher), confere a licença, baixa os dados e tira o jogo do PKG. As texturas HD são opcionais.
 4. Toque em **Jogar**.
+
+Já tem a pasta `Street Fighter X Tekken` montada no PC? Copie para o celular e use **Já tenho a pasta copiada do PC**.
 
 ### Como compilar
 
@@ -81,6 +84,7 @@ Precisa do Android NDK (clang), do JDK 17 e do Git Bash ou de um shell POSIX.
 
 ```bash
 scripts/build-android-runtime.sh   # libvitart.so
+scripts/build-android-pfs.sh       # libpfs_extrair.so (o extrator do PKG usado pelo instalador)
 scripts/build-android-modules.sh   # módulos do jogo (gerados a partir do SEU jogo, fora deste repositório)
 cd android && ./gradlew assembleRelease
 ```
@@ -90,14 +94,14 @@ Os módulos do jogo saem do seu próprio jogo pelo recompilador (`vitarecomp/` e
 ### Estrutura
 
 ```
-android/          app (lançador, jogo, controles, mods, atualização)
+android/          app (lançador, instalador, jogo, controles, mods, atualização)
 runtime/vitart/   runtime: HLE do Vita, GXM → Vulkan, áudio, troféus
 runtime/vkshim/   camada Vulkan
 runtime/arm/      suporte ao código ARM recompilado
 games/sfxt/       perfil do Street Fighter X Tekken (mods, 30 FPS, ajustes do jogo)
 vitarecomp/       recompilador do código ARM e dos shaders do Vita
 third_party/      bibliotecas usadas (cada uma com a sua licença)
-tools/            traduções, shaders, recompilação e testes
+tools/            traduções, shaders, recompilação, pacotes cifrados do instalador e testes
 traducao/         textos traduzidos
 scripts/          compilação para Android e PC
 ```
@@ -129,7 +133,7 @@ amount helps:
 
 PS Vita's Street Fighter X Tekken running **natively** on Android: the game's ARM code was recompiled to C and runs on the **vitart** runtime, with the Vita GPU (GXM) translated to **Vulkan**. There is no emulation. It shares its base with the God of War Collection Android port.
 
-**Nothing from the game is in this repository or in the APK.** You need your own copy: the `Street Fighter X Tekken` folder with the game (PCSE00005, with the official patch) built from your copy.
+**Nothing from the game is in this repository or in the APK.** You need your own copy: the US PKG (PCSE00005) and your license's `work.bin`. The release packages (translated text, shaders and HD textures) are encrypted and only open with those two files.
 
 ### Features
 
@@ -138,7 +142,8 @@ PS Vita's Street Fighter X Tekken running **natively** on Android: the game's AR
 | 🎮 **Launcher** | PS Vita look, trophies, languages, aspect ratio, video drivers and project support |
 | 🔄 **Auto update** | the **Updates** button shows the installed version and checks for a new one; the launcher also checks by itself, downloads from the releases with a progress bar and installs it (Android 12 or newer) |
 | 🧩 **Mods** | PC SFxT costume mods just work: they are converted to the Vita format when the game starts and go to the Swap and Alternate slots (the original costume stays) |
-| 📦 **Extra packages** | the launcher downloads and installs the **HD textures** (**Screen** panel) and the **mod pack** (**Mods** screen) from the releases, without keeping the .zip and resuming where it stopped if the connection drops |
+| 📥 **Installer** | extracts the game from your PKG with your `work.bin` and downloads the encrypted data from the releases, writing while it downloads (no double space needed) and resuming where it stopped if the connection drops |
+| 📦 **Extras** | **HD textures** (**Screen** panel, encrypted like the data) and the **mod pack** (**Mods** screen), downloaded and installed by the launcher |
 | 🕹️ **Touch controls** | touch and physical controllers; in-game menus by touch |
 | 🖼️ **Graphics** | internal resolution, FSR upscaling, sharpness, PS3-version outline and depth of field, HD textures, 30 or 60 FPS cap |
 | 🏆 **Trophies** | in-game notification and a full list in the launcher |
@@ -147,9 +152,11 @@ PS Vita's Street Fighter X Tekken running **natively** on Android: the game's AR
 ### How to install
 
 1. Download the APK from **[Releases](../../releases)** and install it.
-2. Open the app and allow file access.
-3. Copy the `Street Fighter X Tekken` folder to the storage root, `Download` or `Documents`. If the launcher does not find it, use **Choose folder**.
+2. Put the game's US PKG (PCSE00005, 2.2 GB) and your license's `work.bin` on the phone, in the storage root, `Download` or `Documents`.
+3. Open the app, allow file access and tap **Install the game**. The launcher finds both files (or tap to choose them), checks the license, downloads the data and extracts the game from the PKG. HD textures are optional.
 4. Tap **Play**.
+
+Already have the `Street Fighter X Tekken` folder built on the PC? Copy it to the phone and use **I already have the folder copied from the PC**.
 
 ### How to build
 
@@ -157,6 +164,7 @@ Requires the Android NDK (clang), JDK 17 and Git Bash or a POSIX shell.
 
 ```bash
 scripts/build-android-runtime.sh   # libvitart.so
+scripts/build-android-pfs.sh       # libpfs_extrair.so (the PKG extractor used by the installer)
 scripts/build-android-modules.sh   # game modules (generated from YOUR game, outside this repository)
 cd android && ./gradlew assembleRelease
 ```
@@ -166,14 +174,14 @@ The game modules come from your own game through the recompiler (`vitarecomp/` a
 ### Layout
 
 ```
-android/          app (launcher, game, controls, mods, updater)
+android/          app (launcher, installer, game, controls, mods, updater)
 runtime/vitart/   runtime: Vita HLE, GXM → Vulkan, audio, trophies
 runtime/vkshim/   Vulkan layer
 runtime/arm/      support for the recompiled ARM code
 games/sfxt/       Street Fighter X Tekken profile (mods, 30 FPS, game tweaks)
 vitarecomp/       recompiler for the Vita's ARM code and shaders
 third_party/      libraries used (each with its own license)
-tools/            translations, shaders, recompilation and tests
+tools/            translations, shaders, recompilation, encrypted installer packages and tests
 traducao/         translated texts
 scripts/          Android and PC build
 ```

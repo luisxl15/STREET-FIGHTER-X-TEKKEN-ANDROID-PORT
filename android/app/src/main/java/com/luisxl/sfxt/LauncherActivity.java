@@ -36,7 +36,7 @@ import java.util.List;
 // ajuste numa folha de vidro (listas agrupadas). Linguagem visual em Estilo. A arte vem da pasta do jogo (data/ui-arte e o
 // LiveArea do game/PCSE00005); nada do jogo vai no APK.
 public final class LauncherActivity extends Activity {
-    private static final int PEDIR_ZIP = 7, PEDIR_PASTA = 8, PEDIR_ZIP_MOD = 9;
+    private static final int PEDIR_ZIP = 7, PEDIR_PASTA = 8, PEDIR_ZIP_MOD = 9, PEDIR_PKG = 10, PEDIR_RIF = 11;
     static final String URL_LIVEPIX = "https://livepix.gg/luisxl15",
             URL_PAYPAL = "https://www.paypal.com/donate/?business=7MWMRNN92Z464&no_recurring=0&item_name=Street+Fighter+X+Tekken+Android",
             URL_GITHUB = "https://github.com/luisxl15";
@@ -138,6 +138,29 @@ public final class LauncherActivity extends Activity {
     }
 
     // o seletor de pastas do Android, para apontar a pasta do jogo quando a busca não a acha
+    // o PKG e o work.bin do instalador (lidos pelo caminho, com o acesso a todos os arquivos: sem copiar 2,2 GB)
+    void escolherArquivo(boolean pkg) {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("*/*");
+        try {
+            startActivityForResult(i, pkg ? PEDIR_PKG : PEDIR_RIF);
+        } catch (Exception e) {
+            Toast.makeText(this, Tr.t("Sem seletor de arquivos neste celular"), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    static String caminhoDoc(Uri u) {
+        try {
+            String id = android.provider.DocumentsContract.getDocumentId(u);
+            if (id.startsWith("raw:")) return id.substring(4);
+            if (id.contains(":") && !id.startsWith("msf:")) return Pastas.caminhoDaArvore(id);
+        } catch (Exception ignorada) {
+            // outro provedor
+        }
+        return null;
+    }
+
     void escolherPasta() {
         try {
             startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), PEDIR_PASTA);
@@ -182,6 +205,18 @@ public final class LauncherActivity extends Activity {
     protected void onActivityResult(int pedido, int resultado, Intent dados) {
         super.onActivityResult(pedido, resultado, dados);
         if (resultado != RESULT_OK || dados == null || dados.getData() == null) return;
+        if (pedido == PEDIR_PKG || pedido == PEDIR_RIF) {
+            String cam = caminhoDoc(dados.getData());
+            File f = cam != null ? new File(cam) : null;
+            if (f == null || !f.isFile()) {
+                Toast.makeText(this, Tr.t("Abra o arquivo pelo armazenamento do celular (não por Recentes ou Downloads)"), Toast.LENGTH_LONG).show();
+                return;
+            }
+            if (pedido == PEDIR_PKG) tela.pkgEscolhido = f;
+            else tela.rifEscolhido = f;
+            tela.invalidate();
+            return;
+        }
         if (pedido == PEDIR_PASTA) { // a pasta do jogo escolhida à mão (um celular que não a achou sozinho)
             try {
                 String cam = Pastas.caminhoDaArvore(android.provider.DocumentsContract.getTreeDocumentId(dados.getData()));
@@ -350,7 +385,7 @@ public final class LauncherActivity extends Activity {
         // Confere a release mais nova; com versão nova, baixa e instala sozinha. Automática uma vez por abertura do
         // lançador (sem avisos se não houver o que fazer); pelo botão, sempre, e diz o resultado.
         void conferirAtualizacao(boolean manual) {
-            if (buscandoAtu || baixandoExtra) {
+            if (buscandoAtu || baixandoExtra || rodandoInst) {
                 if (manual) Toast.makeText(act, baixandoExtra ? Tr.t("Espere o download terminar")
                         : Tr.t("Já estou buscando atualizações"), Toast.LENGTH_SHORT).show();
                 return;
@@ -424,7 +459,7 @@ public final class LauncherActivity extends Activity {
                 Toast.makeText(act, Tr.t("Ache a pasta do jogo antes"), Toast.LENGTH_LONG).show();
                 return;
             }
-            if (buscandoAtu || baixandoExtra) {
+            if (buscandoAtu || baixandoExtra || rodandoInst) {
                 Toast.makeText(act, Tr.t("Espere o download terminar"), Toast.LENGTH_SHORT).show();
                 return;
             }
@@ -484,7 +519,7 @@ public final class LauncherActivity extends Activity {
         }
 
         private void baixarTexturas() {
-            if (raiz != null && Extras.completo(raiz, Extras.TEXTURAS)) {
+            if (raiz != null && Instalador.instalado(raiz, Instalador.TEXTURAS)) {
                 Toast.makeText(act, Tr.t("Texturas HD já instaladas; liga e desliga no menu do jogo"), Toast.LENGTH_LONG).show();
                 return;
             }
@@ -496,7 +531,12 @@ public final class LauncherActivity extends Activity {
                 return;
             }
             confirmaTex = 0;
-            baixarExtra(Extras.TEXTURAS, new File(raiz, "data/texpack_vita3k"), Tr.t("Texturas HD"), () -> texturasHd = -1); // conta de novo
+            byte[] K = Instalador.chaveGuardada(act);
+            if (K == null) { // a pasta veio do PC: a chave sai do PKG e do work.bin uma vez
+                abrirInstalacao(true);
+                return;
+            }
+            instalarTexturas(K);
         }
 
         private void baixarPackMods() {
@@ -505,6 +545,222 @@ public final class LauncherActivity extends Activity {
                 return;
             }
             baixarExtra(Extras.MODS, new File(Mods.pasta(raiz), "SFxT-Mods-Pack"), Tr.t("Pack de mods"), this::recarregarMods);
+        }
+
+        // ---------------------------------------------------------------- instalador (Instalador.java)
+        private boolean instalar, soTexturas; // soTexturas: a pasta já existe e só faltam a chave e as texturas HD
+        File pkgEscolhido, rifEscolhido;
+        private boolean querTexturas = true;
+        private volatile boolean rodandoInst, cancelarInst;
+        private volatile String erroInst;
+        private final List<RectF> linhasN = new ArrayList<>();
+        private static final int L_PKG = 0, L_RIF = 1, L_TEX = 2, L_INSTALAR = 3, L_PASTA = 4;
+
+        private int[] linhasInstalar() {
+            return soTexturas ? new int[]{L_PKG, L_RIF, L_INSTALAR} : new int[]{L_PKG, L_RIF, L_TEX, L_INSTALAR, L_PASTA};
+        }
+
+        void abrirInstalacao(boolean texturas) {
+            if (!acesso) { act.pedirAcesso(); return; }
+            if (!rodandoInst) soTexturas = texturas;
+            instalar = true;
+            escolhido = rodandoInst ? 0 : (pkgEscolhido != null && rifEscolhido != null ? linhasInstalar().length - (soTexturas ? 1 : 2) : 0);
+            if (!rodandoInst) erroInst = null;
+            new Thread(() -> { // achar o PKG e o work.bin pode demorar um pouco (pastas grandes)
+                if (pkgEscolhido == null) pkgEscolhido = Instalador.acharPkg();
+                if (rifEscolhido == null) rifEscolhido = Instalador.acharLicenca();
+                postInvalidate();
+            }, "achar-pkg").start();
+            invalidate();
+        }
+
+        private File destinoInstalacao() { return new File(android.os.Environment.getExternalStorageDirectory(), Pastas.NOME); }
+
+        // as partes baixadas à mão (com os nomes da release) em Download ou na pasta do jogo valem no lugar do download
+        private Instalador.Fonte fonte(String grupo, File raizI) throws Exception {
+            Instalador.Fonte f = Instalador.acharLocal(grupo,
+                    android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS), raizI);
+            return f != null ? f : Instalador.acharNaRede(grupo);
+        }
+
+        private void escolherInstalar() {
+            int[] ls = linhasInstalar();
+            if (escolhido < 0 || escolhido >= ls.length) return;
+            int l = ls[escolhido];
+            if (rodandoInst && l != L_INSTALAR) {
+                Toast.makeText(act, Tr.t("Espere a instalação terminar (ou cancele)"), Toast.LENGTH_SHORT).show();
+                return;
+            }
+            switch (l) {
+                case L_PKG: act.escolherArquivo(true); return;
+                case L_RIF: act.escolherArquivo(false); return;
+                case L_TEX: querTexturas = !querTexturas; invalidate(); return;
+                case L_PASTA: act.escolherPasta(); return;
+                default: iniciarInstalacao();
+            }
+        }
+
+        private void iniciarInstalacao() {
+            if (rodandoInst) { cancelarInst = true; Toast.makeText(act, Tr.t("Cancelando..."), Toast.LENGTH_SHORT).show(); return; }
+            if (buscandoAtu || baixandoExtra) { Toast.makeText(act, Tr.t("Espere o download terminar"), Toast.LENGTH_SHORT).show(); return; }
+            if (pkgEscolhido == null || rifEscolhido == null) {
+                Toast.makeText(act, Tr.t("Falta o PKG ou o work.bin"), Toast.LENGTH_LONG).show();
+                return;
+            }
+            rodandoInst = true;
+            cancelarInst = false;
+            erroInst = null;
+            final File pkg = pkgEscolhido, rif = rifEscolhido;
+            final boolean so = soTexturas, tex = soTexturas || querTexturas;
+            final File raizI = so && raiz != null ? raiz : destinoInstalacao();
+            act.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); // a tela não apaga no meio
+            new Thread(() -> {
+                Instalador.Aviso av = (e, f, t) -> { etapaAtu = e; feitoAtu = f; totalAtu = t; postInvalidate(); };
+                Instalador.Cancelar cn = () -> { if (cancelarInst) throw new Instalador.Erro(Tr.t("Cancelado")); };
+                String fim;
+                try {
+                    av.andou(Tr.t("Conferindo a licença"), 0, 0);
+                    byte[] klic = Instalador.lerLicenca(rif);
+                    Instalador.conferirPkg(pkg);
+                    byte[] K = Instalador.derivar(klic, Instalador.sha256Pkg(pkg, av, cn));
+                    //noinspection ResultOfMethodCallIgnored
+                    raizI.mkdirs();
+                    if (!so) {
+                        av.andou(Tr.t("Procurando a versão mais nova"), 0, 0);
+                        Instalador.Fonte d = fonte(Instalador.DADOS, raizI);
+                        if (d == null) throw new Instalador.Erro(Tr.t("Ainda não há uma versão publicada no GitHub"));
+                        Instalador.Pacote pd = Instalador.abrir(d, K);
+                        long precisa = (4600L << 20) + pd.man.optLong("original"); // o app (2,1 GB) + a cópia temporária do PKG
+                        if (raizI.getUsableSpace() < precisa)
+                            throw new Instalador.Erro(Tr.t("falta espaço: precisa de ") + gb(precisa) + Tr.t(", livres ") + gb(raizI.getUsableSpace()));
+                        Instalador.instalar(d, pd, K, raizI, Tr.t("Instalando os dados do jogo"), av, cn);
+                        Instalador.extrairApp(act, pkg, rif, new File(raizI, "game"), av, cn);
+                    }
+                    Instalador.guardarChave(act, K); // o jogo já abre; as texturas e as atualizações de dados usam a chave
+                    if (tex) {
+                        av.andou(Tr.t("Procurando as texturas HD"), 0, 0);
+                        Instalador.Fonte t = fonte(Instalador.TEXTURAS, raizI);
+                        if (t != null) {
+                            Instalador.Pacote pt = Instalador.abrir(t, K);
+                            Instalador.instalar(t, pt, K, raizI, Tr.t("Instalando as texturas HD"), av, cn);
+                        } else if (so) throw new Instalador.Erro(Tr.t("As texturas HD ainda não estão nas releases"));
+                    }
+                    fim = so ? Tr.t("Texturas HD instaladas") : Tr.t("Jogo instalado");
+                } catch (Exception e) {
+                    erroInst = e.getMessage() != null ? e.getMessage() : e.toString();
+                    fim = null;
+                } finally {
+                    rodandoInst = false;
+                    etapaAtu = null;
+                }
+                final String f = fim;
+                post(() -> {
+                    act.getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                    if (f != null) {
+                        if (!so) Pastas.guardar(act, raizI.getPath());
+                        instalar = false;
+                        texturasHd = -1;
+                        artesLidas = false; // as artes da pasta nova
+                        conferir();
+                        Toast.makeText(act, f, Toast.LENGTH_LONG).show();
+                    } else Toast.makeText(act, Tr.t("A instalação parou: ") + erroInst + Tr.t(" (toque em Instalar para continuar de onde parou)"),
+                            Toast.LENGTH_LONG).show();
+                    invalidate();
+                });
+            }, "instalar").start();
+            invalidate();
+        }
+
+        // texturas HD numa pasta que já tem a chave guardada (instalada por aqui)
+        private void instalarTexturas(final byte[] K) {
+            if (buscandoAtu || baixandoExtra || rodandoInst) { Toast.makeText(act, Tr.t("Espere o download terminar"), Toast.LENGTH_SHORT).show(); return; }
+            rodandoInst = true;
+            cancelarInst = false;
+            final File r = raiz;
+            act.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            new Thread(() -> {
+                Instalador.Aviso av = (e, f, t) -> { etapaAtu = e; feitoAtu = f; totalAtu = t; postInvalidate(); };
+                Instalador.Cancelar cn = () -> { if (cancelarInst) throw new Instalador.Erro(Tr.t("Cancelado")); };
+                String m;
+                try {
+                    av.andou(Tr.t("Procurando as texturas HD"), 0, 0);
+                    Instalador.Fonte t = fonte(Instalador.TEXTURAS, r);
+                    if (t == null) throw new Instalador.Erro(Tr.t("As texturas HD ainda não estão nas releases"));
+                    Instalador.Pacote pt = Instalador.abrir(t, K);
+                    long precisa = pt.man.optLong("original") - Extras.tamanhoDe(new File(r, "data/texpack_vita3k")) + (64L << 20);
+                    if (r.getUsableSpace() < precisa)
+                        throw new Instalador.Erro(Tr.t("falta espaço: precisa de ") + gb(precisa) + Tr.t(", livres ") + gb(r.getUsableSpace()));
+                    Instalador.instalar(t, pt, K, r, Tr.t("Instalando as texturas HD"), av, cn);
+                    m = Tr.t("Texturas HD instaladas");
+                } catch (Exception e) {
+                    m = Tr.t("Texturas HD") + Tr.t(" não instalou: ") + e.getMessage() + Tr.t(" (toque de novo para continuar de onde parou)");
+                } finally {
+                    rodandoInst = false;
+                    etapaAtu = null;
+                }
+                final String fm = m;
+                post(() -> {
+                    act.getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                    texturasHd = -1;
+                    Toast.makeText(act, fm, Toast.LENGTH_LONG).show();
+                    invalidate();
+                });
+            }, "texturas").start();
+            invalidate();
+        }
+
+        private void telaInstalar(Canvas c, int w, int h) {
+            float y0 = folha(c, w, h, false, soTexturas ? Tr.t("Texturas HD") : Tr.t("Instalar o jogo"),
+                    soTexturas ? Tr.t("Elas abrem com a chave do seu jogo: escolha o PKG e o work.bin uma vez")
+                            : Tr.t("O jogo sai do seu PKG americano (PCSE00005) e do work.bin; os dados vêm cifrados do GitHub"));
+            int[] ls = linhasInstalar();
+            float alt = 58 * dp, x = folhaR.left + 16 * dp, largura = folhaR.width() - 32 * dp;
+            int vis = Math.max(2, (int) ((folhaR.bottom - 16 * dp - y0) / alt));
+            int topo = Math.max(0, Math.min(escolhido - vis + 1, ls.length - vis));
+            int ult = Math.min(ls.length, topo + vis) - 1;
+            linhasN.clear();
+            grupo(c, x, y0, largura, (ult - topo + 1) * alt);
+            for (int i = 0; i < ls.length; i++) {
+                if (i < topo || i > ult) { linhasN.add(new RectF()); continue; }
+                RectF r = new RectF(x, y0 + (i - topo) * alt, x + largura, y0 + (i - topo + 1) * alt);
+                linhasN.add(r);
+                String nome, det, selo = null;
+                int cor = Estilo.AZUL;
+                switch (ls[i]) {
+                    case L_PKG:
+                        nome = Tr.t("PKG do jogo (2,2 GB)");
+                        det = pkgEscolhido != null ? pkgEscolhido.getPath() : Tr.t("Não encontrado: toque para escolher");
+                        selo = pkgEscolhido != null ? Tr.t("Achado") : Tr.t("Falta");
+                        cor = pkgEscolhido != null ? Estilo.VERDE : Estilo.LARANJA;
+                        break;
+                    case L_RIF:
+                        nome = Tr.t("Licença (work.bin)");
+                        det = rifEscolhido != null ? rifEscolhido.getPath() : Tr.t("Não encontrado: toque para escolher");
+                        selo = rifEscolhido != null ? Tr.t("Achado") : Tr.t("Falta");
+                        cor = rifEscolhido != null ? Estilo.VERDE : Estilo.LARANJA;
+                        break;
+                    case L_TEX:
+                        nome = Tr.t("Texturas HD (+5,7 GB)");
+                        det = Tr.t("Opcional: dá para instalar depois em Tela");
+                        selo = querTexturas ? Tr.t("Sim") : Tr.t("Não");
+                        cor = querTexturas ? Estilo.VERDE : 0xFF8A8F98;
+                        break;
+                    case L_PASTA:
+                        nome = Tr.t("Já tenho a pasta copiada do PC");
+                        det = Tr.t("Escolher a pasta ") + Pastas.NOME;
+                        break;
+                    default:
+                        nome = rodandoInst ? Tr.t("Cancelar") : soTexturas ? Tr.t("Instalar as texturas HD") : Tr.t("Instalar");
+                        det = rodandoInst && etapaAtu != null ? etapaAtu + (totalAtu > 0 ? "  ·  " + Math.round(100f * feitoAtu / totalAtu) + "%" : "")
+                                : erroInst != null ? erroInst
+                                : soTexturas ? Tr.t("Quase 6 GB pela internet (use Wi-Fi)")
+                                : Tr.t("Use Wi-Fi e deixe o celular carregando, com a tela ligada");
+                        if (erroInst != null && !rodandoInst) { selo = Tr.t("Parou"); cor = Estilo.LARANJA; }
+                        if (rodandoInst) { selo = Tr.t("Instalando"); cor = Estilo.AZUL; }
+                }
+                linhaLista(c, r, i == escolhido, i == ult, nome, det, selo, cor, ls[i] == L_INSTALAR || ls[i] == L_PASTA);
+            }
+            dicas(c, w, h, Tr.t("Selecionar"));
         }
 
         // a barra da atualização no alto, no meio (só enquanto baixa)
@@ -642,10 +898,8 @@ public final class LauncherActivity extends Activity {
             switch (f) {
                 case 0: case 1: case 2: case F_JOGAR:
                     if (!acesso) { act.pedirAcesso(); return; }
-                    if (falta != null) { // sem a pasta do jogo: apontar a pasta copiada do PC
-                        Toast.makeText(act, Tr.t("Copie a pasta \"") + Pastas.NOME + Tr.t("\" do PC para o celular  ·  falta: ") + falta,
-                                Toast.LENGTH_LONG).show();
-                        act.escolherPasta();
+                    if (falta != null) { // sem a pasta do jogo: o instalador (ou apontar a pasta copiada do PC)
+                        abrirInstalacao(false);
                         return;
                     }
                     act.jogar(LIBS[jogo]);
@@ -723,6 +977,7 @@ public final class LauncherActivity extends Activity {
             if (idiomas) { telaIdiomas(c, w, h); return; }
             if (mods) { telaMods(c, w, h); barraAtualizacao(c, w); return; }
             if (telaOp) { telaProporcao(c, w, h); barraAtualizacao(c, w); return; }
+            if (instalar) { telaInstalar(c, w, h); barraAtualizacao(c, w); return; }
             if (apoio) { telaApoio(c, w, h); return; }
             cartoes(c, p);
             atalhos(c, w);
@@ -1136,7 +1391,8 @@ public final class LauncherActivity extends Activity {
             int cor = Estilo.TEXTO_2;
             if (!acesso) { linha = Tr.t("O jogo lê a pasta do PC no armazenamento do celular: permita o acesso aos arquivos"); cor = Estilo.LARANJA; }
             else if (falta != null) {
-                linha = Tr.t("Copie a pasta \"") + Pastas.NOME + Tr.t("\" do PC para o celular  ·  falta: ") + falta + "  ·  " + raiz.getPath();
+                linha = rodandoInst && etapaAtu != null ? etapaAtu
+                        : Tr.t("Jogo não instalado: o instalador usa o seu PKG e o work.bin  ·  falta: ") + falta + "  ·  " + raiz.getPath();
                 cor = Estilo.LARANJA;
             }
             Paint m = Estilo.texto(dp, Estilo.T_NOTA, cor);
@@ -1166,7 +1422,7 @@ public final class LauncherActivity extends Activity {
 
             // Jogar
             boolean pronto = acesso && falta == null;
-            String rot = !acesso ? Tr.t("Permitir acesso") : falta != null ? Tr.t("Escolher pasta") : Tr.t("Jogar");
+            String rot = !acesso ? Tr.t("Permitir acesso") : falta != null ? Tr.t("Instalar o jogo") : Tr.t("Jogar");
             Paint tj = Estilo.texto(dp, Estilo.T_BOTAO, 0xFF1C1C1E);
             float bw = Math.max(150 * dp, tj.measureText(rot) + (pronto ? 26 * dp : 0) + 56 * dp);
             RectF j = new RectF(gx, by, gx + bw, by + bh);
@@ -1337,13 +1593,13 @@ public final class LauncherActivity extends Activity {
             invalidate();
         }
 
-        private boolean painel() { return drivers || trofeus || idiomas || telaOp || apoio || mods || aberturaT >= 0; }
+        private boolean painel() { return drivers || trofeus || idiomas || telaOp || apoio || mods || instalar || aberturaT >= 0; }
 
         boolean voltar() {
             if (aberturaT >= 0) { pularAbertura(); return true; }
             if (!painel()) return false;
-            foco = drivers ? F_DRIVER : trofeus ? F_TROFEUS : telaOp ? F_TELA : apoio ? F_APOIO : mods ? F_MODS : F_IDIOMA;
-            drivers = trofeus = idiomas = telaOp = apoio = mods = false;
+            foco = drivers ? F_DRIVER : trofeus ? F_TROFEUS : telaOp ? F_TELA : apoio ? F_APOIO : mods ? F_MODS : instalar ? F_JOGAR : F_IDIOMA;
+            drivers = trofeus = idiomas = telaOp = apoio = mods = instalar = false; // a instalação segue (a barra fica no alto)
             fechouEm = android.os.SystemClock.uptimeMillis();
             invalidate();
             return true;
@@ -1787,10 +2043,10 @@ public final class LauncherActivity extends Activity {
                 String nome, det, selo = null;
                 int cor = Estilo.AZUL;
                 if (i == n - 1) { // texturas HD: o pack do Vita3K copiado para a pasta (liga e desliga no menu do jogo)
-                    if (texturasHd < 0) texCompletas = Extras.completo(raiz, Extras.TEXTURAS);
+                    if (texturasHd < 0) texCompletas = Instalador.instalado(raiz, Instalador.TEXTURAS);
                     if (texturasHd < 0) texturasHd = contarPng(new File(raiz, "data/texpack_vita3k/sfxt"), 100000);
                     nome = Tr.t("Texturas HD");
-                    det = baixandoExtra && etapaAtu != null ? etapaAtu
+                    det = (baixandoExtra || rodandoInst) && etapaAtu != null ? etapaAtu
                             : texturasHd > 0 ? texturasHd + Tr.t(" texturas em data/texpack_vita3k/sfxt  ·  liga e desliga no menu do jogo")
                                     + (texCompletas ? "" : Tr.t("  ·  toque para conferir pelas releases"))
                             : Tr.t("Não instaladas: toque para baixar e instalar (quase 6 GB, use Wi-Fi)");
@@ -2694,6 +2950,11 @@ public final class LauncherActivity extends Activity {
                     if (linhasA.get(i).contains(x, y)) { escolhido = i; escolherProporcao(); return true; }
                 return true;
             }
+            if (instalar) {
+                for (int i = 0; i < linhasN.size(); i++)
+                    if (linhasN.get(i).contains(x, y)) { escolhido = i; escolherInstalar(); return true; }
+                return true;
+            }
             if (idiomas) {
                 for (int i = 0; i < linhasI.size(); i++)
                     if (linhasI.get(i).contains(x, y)) { escolhido = i; escolherIdioma(); return true; }
@@ -2772,6 +3033,17 @@ public final class LauncherActivity extends Activity {
                     case KeyEvent.KEYCODE_BUTTON_A: case KeyEvent.KEYCODE_DPAD_CENTER: case KeyEvent.KEYCODE_ENTER:
                         if (linhaT == n - 1) zerarAba();
                         return true;
+                    case KeyEvent.KEYCODE_BUTTON_B: case KeyEvent.KEYCODE_ESCAPE: return voltar();
+                    default: return super.onKeyDown(k, e);
+                }
+            }
+            if (instalar) {
+                int n = linhasInstalar().length;
+                switch (k) {
+                    case KeyEvent.KEYCODE_DPAD_UP: escolhido = (escolhido + n - 1) % n; invalidate(); return true;
+                    case KeyEvent.KEYCODE_DPAD_DOWN: escolhido = (escolhido + 1) % n; invalidate(); return true;
+                    case KeyEvent.KEYCODE_BUTTON_A: case KeyEvent.KEYCODE_DPAD_CENTER: case KeyEvent.KEYCODE_ENTER:
+                        escolherInstalar(); return true;
                     case KeyEvent.KEYCODE_BUTTON_B: case KeyEvent.KEYCODE_ESCAPE: return voltar();
                     default: return super.onKeyDown(k, e);
                 }
