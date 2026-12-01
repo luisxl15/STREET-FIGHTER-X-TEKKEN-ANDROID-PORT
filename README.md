@@ -1,0 +1,187 @@
+<div align="center">
+
+<img src="docs/icone.png" width="160" alt="Street Fighter X Tekken - Android">
+
+# Street Fighter X Tekken · Android
+
+**PS Vita → Android arm64 · recompilação estática / static recompilation · Vulkan**
+
+![Android](https://img.shields.io/badge/Android-9%2B%20(API%2028)-3DDC84?logo=android&logoColor=white)
+![ABI](https://img.shields.io/badge/ABI-arm64--v8a-0A84FF)
+![Vulkan](https://img.shields.io/badge/Vulkan-1.1-AC162C?logo=vulkan&logoColor=white)
+![Status](https://img.shields.io/badge/status-demonstração%20%2F%20demo-orange)
+![Suporte](https://img.shields.io/badge/suporte%20%2F%20support-nenhum%20%2F%20none-lightgrey)
+
+[🇧🇷 Português](#-português) · [🇺🇸 English](#-english)
+
+</div>
+
+> [!WARNING]
+> **🇧🇷 PROJETO DE DEMONSTRAÇÃO. NÃO HÁ SUPORTE.** Este repositório mostra uma técnica (recompilação estática de um jogo do PS Vita para Android). Ele é publicado como está: não há suporte, garantia, prazo nem atendimento de issues ou pedidos. Pode não funcionar no seu aparelho.
+>
+> **🇺🇸 DEMONSTRATION PROJECT. NO SUPPORT WILL BE PROVIDED.** This repository showcases a technique (static recompilation of a PS Vita game to Android). It is published as is: no support, no warranty, no schedule, and no handling of issues or requests. It may not work on your device.
+
+> [!CAUTION]
+> **🇧🇷** O único lugar oficial é este repositório. APKs de outros sites, do APKVISION ou de canais do YouTube com links encurtados podem conter vírus.
+>
+> **🇺🇸** This repository is the only official source. APKs from other sites, APKVISION or YouTube channels with shortened links may contain malware.
+
+---
+
+## 💛 Apoie o projeto
+
+O projeto é feito no tempo livre e é de graça. Se ele te ajudou e você quiser apoiar para mantê-lo vivo, qualquer
+valor ajuda:
+
+<div align="center">
+
+[![LivePix](https://img.shields.io/badge/LivePix-doe%20via%20Pix-00c2a8?style=for-the-badge)](https://livepix.gg/luisxl15) [![PayPal](https://img.shields.io/badge/PayPal-doe%20com%20cart%C3%A3o%20ou%20PayPal-003087?style=for-the-badge&logo=paypal&logoColor=white)](https://www.paypal.com/donate/?business=7MWMRNN92Z464&no_recurring=0&item_name=Street+Fighter+X+Tekken+Android)
+
+<a href="https://livepix.gg/luisxl15"><img src="docs/img/livepix-qr.png" width="180" alt="QR Code do LivePix: livepix.gg/luisxl15"></a>
+
+**[livepix.gg/luisxl15](https://livepix.gg/luisxl15)**: Pix, e a sua mensagem aparece na live.
+
+**[PayPal](https://www.paypal.com/donate/?business=7MWMRNN92Z464&no_recurring=0&item_name=Street+Fighter+X+Tekken+Android)**: cartão ou saldo do PayPal, de qualquer país.
+
+</div>
+
+---
+
+## 🇧🇷 Português
+
+### O que é
+
+O Street Fighter X Tekken do PS Vita rodando **nativo** no Android: o código ARM do jogo foi recompilado para C e roda sobre o runtime **vitart**, com a GPU do Vita (GXM) traduzida para **Vulkan**. Não há emulação. É a mesma base do porte do God of War Collection para Android.
+
+**Nada do jogo está neste repositório nem no APK.** Você precisa do seu próprio jogo: a pasta `Street Fighter X Tekken` com o jogo (PCSE00005, com o patch oficial) montada a partir da sua cópia.
+
+### Recursos
+
+| | |
+|---|---|
+| 🎮 **Lançador** | visual do PS Vita, troféus, idiomas, proporção da tela, drivers de vídeo e apoio ao projeto |
+| 🔄 **Atualização automática** | o botão **Atualizações** mostra a versão instalada e busca a nova; o lançador também confere sozinho, baixa das releases com barra de progresso e instala (Android 12 ou mais novo) |
+| 🧩 **Mods** | mods de roupa do SFxT de PC entram sozinhos: são convertidos para o formato do Vita na abertura do jogo e vão para as vagas Trocada e Alternativa (a roupa original fica) |
+| 🕹️ **Controles na tela** | com toque e controles físicos; menus do jogo por toque |
+| 🖼️ **Gráficos** | resolução interna, ampliação FSR, nitidez, contorno e desfoque da versão de PS3, texturas HD, limite de 30 ou 60 FPS |
+| 🏆 **Troféus** | notificação durante o jogo e lista completa no lançador |
+| ⚡ **GPUs** | Adreno, Mali, Xclipse e PowerVR, com apresentação por render pass e pré-rotação da tela |
+
+### Como instalar
+
+1. Baixe o APK em **[Releases](../../releases)** e instale.
+2. Abra o app e permita o acesso aos arquivos.
+3. Copie a pasta `Street Fighter X Tekken` para a raiz do armazenamento, `Download` ou `Documents`. Se o lançador não achar, use **Escolher pasta**.
+4. Toque em **Jogar**.
+
+### Como compilar
+
+Precisa do Android NDK (clang), do JDK 17 e do Git Bash ou de um shell POSIX.
+
+```bash
+scripts/build-android-runtime.sh   # libvitart.so
+scripts/build-android-modules.sh   # módulos do jogo (gerados a partir do SEU jogo, fora deste repositório)
+cd android && ./gradlew assembleRelease
+```
+
+Os módulos do jogo saem do seu próprio jogo pelo recompilador (`vitarecomp/` e `tools/vr.py`); eles não são distribuídos aqui. A assinatura do release fica fora do repositório, em `android/assinatura.properties` (sem ele, o APK sai com a chave de depuração).
+
+### Estrutura
+
+```
+android/          app (lançador, jogo, controles, mods, atualização)
+runtime/vitart/   runtime: HLE do Vita, GXM → Vulkan, áudio, troféus
+runtime/vkshim/   camada Vulkan
+runtime/arm/      suporte ao código ARM recompilado
+games/sfxt/       perfil do Street Fighter X Tekken (mods, 30 FPS, ajustes do jogo)
+vitarecomp/       recompilador do código ARM e dos shaders do Vita
+third_party/      bibliotecas usadas (cada uma com a sua licença)
+tools/            traduções, shaders, recompilação e testes
+traducao/         textos traduzidos
+scripts/          compilação para Android e PC
+```
+
+---
+
+## 🇺🇸 English
+
+### 💛 Support the project
+
+This project is made in my free time and is free to use. If it helped you and you'd like to help keep it alive, any
+amount helps:
+
+<div align="center">
+
+[![PayPal](https://img.shields.io/badge/PayPal-donate%20with%20card%20or%20PayPal-003087?style=for-the-badge&logo=paypal&logoColor=white)](https://www.paypal.com/donate/?business=7MWMRNN92Z464&no_recurring=0&item_name=Street+Fighter+X+Tekken+Android) [![LivePix](https://img.shields.io/badge/LivePix-Pix%20(Brazil)-00c2a8?style=for-the-badge)](https://livepix.gg/luisxl15)
+
+<a href="https://livepix.gg/luisxl15"><img src="docs/img/livepix-qr.png" width="180" alt="LivePix QR code: livepix.gg/luisxl15"></a>
+
+**[PayPal](https://www.paypal.com/donate/?business=7MWMRNN92Z464&no_recurring=0&item_name=Street+Fighter+X+Tekken+Android)**: card or PayPal balance, from any country.
+
+**[livepix.gg/luisxl15](https://livepix.gg/luisxl15)**: Brazilian Pix, and your message shows up on the live stream.
+
+</div>
+
+---
+
+### What it is
+
+PS Vita's Street Fighter X Tekken running **natively** on Android: the game's ARM code was recompiled to C and runs on the **vitart** runtime, with the Vita GPU (GXM) translated to **Vulkan**. There is no emulation. It shares its base with the God of War Collection Android port.
+
+**Nothing from the game is in this repository or in the APK.** You need your own copy: the `Street Fighter X Tekken` folder with the game (PCSE00005, with the official patch) built from your copy.
+
+### Features
+
+| | |
+|---|---|
+| 🎮 **Launcher** | PS Vita look, trophies, languages, aspect ratio, video drivers and project support |
+| 🔄 **Auto update** | the **Updates** button shows the installed version and checks for a new one; the launcher also checks by itself, downloads from the releases with a progress bar and installs it (Android 12 or newer) |
+| 🧩 **Mods** | PC SFxT costume mods just work: they are converted to the Vita format when the game starts and go to the Swap and Alternate slots (the original costume stays) |
+| 🕹️ **Touch controls** | touch and physical controllers; in-game menus by touch |
+| 🖼️ **Graphics** | internal resolution, FSR upscaling, sharpness, PS3-version outline and depth of field, HD textures, 30 or 60 FPS cap |
+| 🏆 **Trophies** | in-game notification and a full list in the launcher |
+| ⚡ **GPUs** | Adreno, Mali, Xclipse and PowerVR, with render-pass presentation and surface pre-rotation |
+
+### How to install
+
+1. Download the APK from **[Releases](../../releases)** and install it.
+2. Open the app and allow file access.
+3. Copy the `Street Fighter X Tekken` folder to the storage root, `Download` or `Documents`. If the launcher does not find it, use **Choose folder**.
+4. Tap **Play**.
+
+### How to build
+
+Requires the Android NDK (clang), JDK 17 and Git Bash or a POSIX shell.
+
+```bash
+scripts/build-android-runtime.sh   # libvitart.so
+scripts/build-android-modules.sh   # game modules (generated from YOUR game, outside this repository)
+cd android && ./gradlew assembleRelease
+```
+
+The game modules come from your own game through the recompiler (`vitarecomp/` and `tools/vr.py`); they are not distributed here. Release signing lives outside the repository, in `android/assinatura.properties` (without it, the APK is signed with the debug key).
+
+### Layout
+
+```
+android/          app (launcher, game, controls, mods, updater)
+runtime/vitart/   runtime: Vita HLE, GXM → Vulkan, audio, trophies
+runtime/vkshim/   Vulkan layer
+runtime/arm/      support for the recompiled ARM code
+games/sfxt/       Street Fighter X Tekken profile (mods, 30 FPS, game tweaks)
+vitarecomp/       recompiler for the Vita's ARM code and shaders
+third_party/      libraries used (each with its own license)
+tools/            translations, shaders, recompilation and tests
+traducao/         translated texts
+scripts/          Android and PC build
+```
+
+---
+
+<div align="center">
+
+Port feito e mantido por / made and maintained by **Luis Santos "DESANTA"** · [github.com/luisxl15](https://github.com/luisxl15)
+
+<sub>Street Fighter é marca da Capcom e Tekken é marca da Bandai Namco Entertainment. Este projeto não tem ligação com a Capcom, a Bandai Namco ou a Sony. · Street Fighter is a trademark of Capcom and Tekken is a trademark of Bandai Namco Entertainment. This project is not affiliated with Capcom, Bandai Namco or Sony.</sub>
+
+</div>
