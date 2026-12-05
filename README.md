@@ -6,32 +6,30 @@
 
 **PS Vita → Android arm64 · recompilação estática / static recompilation · Vulkan**
 
+🇧🇷 O SFxT do PS Vita no seu celular, nativo, com controles na tela, troféus, mods e texturas HD.<br>
+🇺🇸 PS Vita's SFxT on your phone, running natively, with touch controls, trophies, mods and HD textures.
+
 ![Android](https://img.shields.io/badge/Android-9%2B%20(API%2028)-3DDC84?logo=android&logoColor=white)
 ![ABI](https://img.shields.io/badge/ABI-arm64--v8a-0A84FF)
 ![Vulkan](https://img.shields.io/badge/Vulkan-1.1-AC162C?logo=vulkan&logoColor=white)
-![Status](https://img.shields.io/badge/status-demonstração%20%2F%20demo-orange)
-![Suporte](https://img.shields.io/badge/suporte%20%2F%20support-nenhum%20%2F%20none-lightgrey)
+![Grátis](https://img.shields.io/badge/gr%C3%A1tis%20%2F%20free-%F0%9F%92%9B-FFD60A)
+![Idiomas](https://img.shields.io/badge/idiomas%20%2F%20languages-6-5856D6)
 
 [🇧🇷 Português](#-português) · [🇺🇸 English](#-english)
 
 </div>
 
-> [!WARNING]
-> **🇧🇷 PROJETO DE DEMONSTRAÇÃO. NÃO HÁ SUPORTE.** Este repositório mostra uma técnica (recompilação estática de um jogo do PS Vita para Android). Ele é publicado como está: não há suporte, garantia, prazo nem atendimento de issues ou pedidos. Pode não funcionar no seu aparelho.
+> [!IMPORTANT]
+> **🇧🇷 🔒 Baixe sempre por aqui.** Este repositório é o único lugar oficial. APKs de outros sites, do APKVISION ou de canais do YouTube com links encurtados podem conter vírus.
 >
-> **🇺🇸 DEMONSTRATION PROJECT. NO SUPPORT WILL BE PROVIDED.** This repository showcases a technique (static recompilation of a PS Vita game to Android). It is published as is: no support, no warranty, no schedule, and no handling of issues or requests. It may not work on your device.
-
-> [!CAUTION]
-> **🇧🇷** O único lugar oficial é este repositório. APKs de outros sites, do APKVISION ou de canais do YouTube com links encurtados podem conter vírus.
->
-> **🇺🇸** This repository is the only official source. APKs from other sites, APKVISION or YouTube channels with shortened links may contain malware.
+> **🇺🇸 🔒 Always download from here.** This repository is the only official source. APKs from other sites, APKVISION or YouTube channels with shortened links may contain malware.
 
 ---
 
 ## 💛 Apoie o projeto
 
-O projeto é feito no tempo livre e é de graça. Se ele te ajudou e você quiser apoiar para mantê-lo vivo, qualquer
-valor ajuda:
+O projeto é feito com carinho no tempo livre e é de graça. Se ele te divertiu e você quiser ajudar a mantê-lo vivo,
+qualquer valor ajuda. Obrigado! 💛
 
 <div align="center">
 
@@ -64,8 +62,10 @@ O Street Fighter X Tekken do PS Vita rodando **nativo** no Android: o código AR
 | 🧩 **Mods** | mods de roupa do SFxT de PC entram sozinhos: são convertidos para o formato do Vita na abertura do jogo e vão para as vagas Trocada e Alternativa (a roupa original fica) |
 | 📥 **Instalador** | tira o jogo do seu PKG com o seu `work.bin` e baixa os dados cifrados das releases, gravando enquanto baixa (sem pedir o dobro de espaço) e continuando de onde parou se a internet cair |
 | 📦 **Extras** | **texturas HD** (painel **Tela**, cifradas como os dados) e o **pack de mods** (tela **Mods**), baixados e instalados pelo lançador |
-| 🕹️ **Controles na tela** | com toque e controles físicos; menus do jogo por toque |
-| 🖼️ **Gráficos** | resolução interna, ampliação FSR, nitidez, contorno e desfoque da versão de PS3, texturas HD, limite de 30 ou 60 FPS |
+| 🕹️ **Controles na tela** | arraste os botões, ajuste tamanho, opacidade e visual, e escolha um layout pronto (Padrão, Arcade de 8 ou de 6 botões); controles físicos também funcionam |
+| 🖼️ **Gráficos** | resolução interna, ampliação FSR (ou desativada, para celulares mais fracos), nitidez, contorno e desfoque da versão de PS3, texturas HD, limite de 30 ou 60 FPS |
+| 📊 **Monitor de desempenho** | FPS, GPU, CPU, temperaturas, resolução, RAM e bateria num painel de vidro que você move e redimensiona |
+| ⏱️ **Sem travadas** | os shaders são preparados antes de o jogo começar, com uma tela de progresso na primeira vez |
 | 🏆 **Troféus** | notificação durante o jogo e lista completa no lançador |
 | ⚡ **GPUs** | Adreno, Mali, Xclipse e PowerVR, com apresentação por render pass e pré-rotação da tela |
 
@@ -112,8 +112,8 @@ scripts/          compilação para Android e PC
 
 ### 💛 Support the project
 
-This project is made in my free time and is free to use. If it helped you and you'd like to help keep it alive, any
-amount helps:
+This project is made with care in my free time and is free to use. If you enjoyed it and would like to help keep it
+alive, any amount helps. Thank you! 💛
 
 <div align="center">
 
@@ -144,8 +144,10 @@ PS Vita's Street Fighter X Tekken running **natively** on Android: the game's AR
 | 🧩 **Mods** | PC SFxT costume mods just work: they are converted to the Vita format when the game starts and go to the Swap and Alternate slots (the original costume stays) |
 | 📥 **Installer** | extracts the game from your PKG with your `work.bin` and downloads the encrypted data from the releases, writing while it downloads (no double space needed) and resuming where it stopped if the connection drops |
 | 📦 **Extras** | **HD textures** (**Screen** panel, encrypted like the data) and the **mod pack** (**Mods** screen), downloaded and installed by the launcher |
-| 🕹️ **Touch controls** | touch and physical controllers; in-game menus by touch |
-| 🖼️ **Graphics** | internal resolution, FSR upscaling, sharpness, PS3-version outline and depth of field, HD textures, 30 or 60 FPS cap |
+| 🕹️ **Touch controls** | drag the buttons, adjust size, opacity and style, and pick a preset layout (Default, 8-button or 6-button Arcade); physical controllers work too |
+| 🖼️ **Graphics** | internal resolution, FSR upscaling (or disabled, for weaker phones), sharpness, PS3-version outline and depth of field, HD textures, 30 or 60 FPS cap |
+| 📊 **Performance monitor** | FPS, GPU, CPU, temperatures, resolution, RAM and battery in a glass panel you can move and resize |
+| ⏱️ **No stutter** | shaders are prepared before the game starts, with a progress screen the first time |
 | 🏆 **Trophies** | in-game notification and a full list in the launcher |
 | ⚡ **GPUs** | Adreno, Mali, Xclipse and PowerVR, with render-pass presentation and surface pre-rotation |
 
