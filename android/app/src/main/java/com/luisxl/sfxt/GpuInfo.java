@@ -12,8 +12,7 @@ import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-// A GPU do aparelho, pelos mesmos critérios do DroidDeck (Droid-Deck/DroidDeck, gpu/GpuInfo.kt e
-// SystemVulkanDriver.java, GPL-3.0): o modelo vem do nome do kernel (kgsl), senão do nome que o Vulkan deu (o jogo grava
+// A GPU do aparelho: o modelo vem do nome do kernel (kgsl), senão do nome que o Vulkan deu (o jogo grava
 // files/vk_dispositivo.txt na primeira abertura), senão da plataforma do chip; a família decide os drivers.
 final class GpuInfo {
     enum Familia {

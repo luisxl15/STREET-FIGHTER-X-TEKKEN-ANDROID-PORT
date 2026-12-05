@@ -14,6 +14,7 @@ import android.graphics.Shader;
 import android.os.Build;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 
@@ -31,7 +32,8 @@ final class ControlesView extends View {
     interface Saida {
         void controles(int botoes, int lx, int ly, int rx, int ry);
         void toque(boolean dedo, float nx, float ny);
-        void sair();
+        void sair();             // fecha o jogo
+        void voltarAoLancador(); // fecha o jogo e abre o lançador
     }
 
     private enum Tipo { BOTAO, MINI, DIRECIONAL, ANALOGICO, MENU }
@@ -234,8 +236,10 @@ final class ControlesView extends View {
     private int dedoTela = -1;      // o dedo que está no painel de toque do Vita
     private int botoes;
     private final Paint colar = new Paint(Paint.FILTER_BITMAP_FLAG);
-    private final RectF[] itens = new RectF[11];
-    private final float[] meioAjuste = new float[11]; // Cristal: x entre o − e o + de cada ajuste
+    private final RectF[] itens = new RectF[12];
+    private final float[] meioAjuste = new float[12]; // Cristal: x entre o − e o + de cada ajuste
+    private int selMenu;            // o item do menu na mão do controle
+    private boolean menuNoControle; // o menu está sendo usado pelo controle: a linha escolhida acende
 
     ControlesView(Context ctx, Saida saida) {
         super(ctx);
@@ -319,6 +323,7 @@ final class ControlesView extends View {
 
     // um controle físico mexeu: os botões da tela somem até alguém tocar na tela
     void controleFisico() {
+        if (previa) return; // arrumando os botões da tela: eles não somem
         if (!autoEscondidos) {
             autoEscondidos = true;
             soltarTudo();
@@ -641,11 +646,12 @@ final class ControlesView extends View {
                 escondidos ? Tr.t("Mostrar controles") : Tr.t("Esconder controles"),
                 Tr.t("Mudar posições"),
                 Tr.t("Posições originais"),
-                Tr.t("Sair do jogo")};
+                Tr.t("Voltar ao lançador"),
+                Tr.t("Fechar o jogo")};
     }
 
     private RectF caixaMenu() {
-        float w = Math.min(getWidth() * 0.62f, 460 * dp), h = Math.min(getHeight() * 0.86f, 360 * dp);
+        float w = Math.min(getWidth() * 0.62f, 460 * dp), h = Math.min(getHeight() * 0.9f, 400 * dp);
         return new RectF((getWidth() - w) / 2, (getHeight() - h) / 2, (getWidth() + w) / 2, (getHeight() + h) / 2);
     }
 
@@ -691,12 +697,23 @@ final class ControlesView extends View {
             float y = topo + passo * i;
             itens[i] = new RectF(cx.left, y, cx.right, y + passo);
             if (i > 0) c.drawRect(cx.left + 20 * dp, y, cx.right - 20 * dp, y + Math.max(1f, 0.6f * dp), linha);
+            if (menuNoControle && i == selMenu) { // a linha na mão do controle
+                Paint sel = new Paint(Paint.ANTI_ALIAS_FLAG);
+                sel.setColor(0x33FFFFFF);
+                RectF q = new RectF(cx.left + 10 * dp, y + 1.5f * dp, cx.right - 10 * dp, y + passo - 1.5f * dp);
+                c.drawRoundRect(q, 10 * dp, 10 * dp, sel);
+                Paint aroSel = new Paint(Paint.ANTI_ALIAS_FLAG);
+                aroSel.setStyle(Paint.Style.STROKE);
+                aroSel.setStrokeWidth(1.4f * dp);
+                aroSel.setColor(0xB3FFFFFF);
+                c.drawRoundRect(q, 10 * dp, 10 * dp, aroSel);
+            }
             boolean ajuste = i >= 1 && i <= 2;
             String[] partes = t[i].split(" {3}");
             Paint n = new Paint(Paint.ANTI_ALIAS_FLAG);
             n.setTypeface(i == 0 ? DesenhoAero.SISTEMA : android.graphics.Typeface.DEFAULT);
             n.setTextSize(Math.min(15 * dp, passo * 0.4f));
-            n.setColor(i == t.length - 1 ? 0xFFFF7B72 : i == 0 ? (visual == 2 ? 0xFFFFFFFF : 0xFF5CD0FF) : 0xFFF7FAFF);
+            n.setColor(i >= t.length - 2 ? 0xFFFF7B72 : i == 0 ? (visual == 2 ? 0xFFFFFFFF : 0xFF5CD0FF) : 0xFFF7FAFF);
             float by = y + passo / 2 + n.getTextSize() * 0.36f;
             c.drawText(partes[0], cx.left + 22 * dp, by, n);
             if (partes.length > 1) { // o valor à direita, mais apagado; os ajustes com − e +
@@ -721,6 +738,12 @@ final class ControlesView extends View {
         int i = -1;
         for (int k = 0; k < itens.length; k++) if (itens[k] != null && itens[k].contains(x, y)) i = k;
         boolean mais = x > (i >= 0 && meioAjuste[i] > 0 ? meioAjuste[i] : cx.centerX());
+        menuNoControle = false;
+        if (i >= 0) selMenu = i;
+        acionarItem(i, mais);
+    }
+
+    private void acionarItem(int i, boolean mais) {
         switch (i) {
             case 0: menuAberto = false; break;
             case 1: opacidade = Math.max(0.2f, Math.min(1f, opacidade + (mais ? 0.1f : -0.1f))); break;
@@ -739,11 +762,48 @@ final class ControlesView extends View {
                 tamanho = 1f;
                 redesenhar();
                 break;
-            case 10: menuAberto = false; saida.sair(); break;
+            case 10: menuAberto = false; saida.voltarAoLancador(); break;
+            case 11: menuAberto = false; saida.sair(); break;
             default: return;
         }
         tique();
         gravar();
+        invalidate();
+    }
+
+    // ---------------------------------------------------------------- o menu pelo controle
+    boolean menuAberto() { return menuAberto; }
+
+    // o botão Home do controle (ou L3+R3): abre e fecha
+    void alternarMenu() {
+        if (editando) { terminarEdicao(); return; }
+        menuAberto = !menuAberto;
+        if (menuAberto) { selMenu = 0; menuNoControle = true; soltarTudo(); enviar(); }
+        tique();
+        invalidate();
+    }
+
+    // tecla do controle com o menu aberto: cima/baixo andam, esquerda/direita mudam o valor, ✕ escolhe, ○ fecha
+    void teclaMenu(int k) {
+        int n = textosMenu().length;
+        menuNoControle = true;
+        switch (k) {
+            case KeyEvent.KEYCODE_DPAD_UP: selMenu = (selMenu + n - 1) % n; tique(); break;
+            case KeyEvent.KEYCODE_DPAD_DOWN: selMenu = (selMenu + 1) % n; tique(); break;
+            case KeyEvent.KEYCODE_DPAD_LEFT: case KeyEvent.KEYCODE_BUTTON_L1:
+                if (selMenu >= 1 && selMenu <= 5) acionarItem(selMenu, false);
+                break;
+            case KeyEvent.KEYCODE_DPAD_RIGHT: case KeyEvent.KEYCODE_BUTTON_R1:
+                if (selMenu >= 1 && selMenu <= 5) acionarItem(selMenu, true);
+                break;
+            case KeyEvent.KEYCODE_BUTTON_A: case KeyEvent.KEYCODE_DPAD_CENTER: case KeyEvent.KEYCODE_ENTER:
+            case KeyEvent.KEYCODE_BUTTON_START:
+                acionarItem(selMenu, true);
+                break;
+            case KeyEvent.KEYCODE_BUTTON_B: case KeyEvent.KEYCODE_ESCAPE: case KeyEvent.KEYCODE_BACK:
+                menuAberto = false; tique(); break;
+            default: return;
+        }
         invalidate();
     }
 

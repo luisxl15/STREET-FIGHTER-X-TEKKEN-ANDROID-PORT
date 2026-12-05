@@ -24,21 +24,20 @@ import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
-// O driver Vulkan da tela pelos critérios do DroidDeck (gpu/TurnipDriver.java, AutoDriverTrial.kt, DriverBundle.kt e o
-// ensureAuto do DriverMenus.kt, GPL-3.0). Pacotes AdrenoTools (meta.json + .so) em files/drivers/<id>/ (pasta interna:
-// o dlopen recusa .so do armazenamento comum); estado em files/drivers/.estado.json, que a GameActivity lê no outro
-// processo antes de carregar o vitart. O libvulkan.so do APK (runtime/vkshim) abre o escolhido pela libadrenotools.
+// O driver Vulkan da tela. Pacotes AdrenoTools (meta.json + .so) em files/drivers/<id>/ (pasta interna: o dlopen recusa
+// .so do armazenamento comum); estado em files/drivers/.estado.json, que a GameActivity lê no outro processo antes de
+// carregar o vitart. O libvulkan.so do APK (runtime/vkshim) abre o escolhido pela libadrenotools.
 //
-// Automático: no Adreno, o par recomendado pelas regras (o DD-Turnip mais novo antes) e, sem ele, o Turnip embutido do
-// modelo; no Xclipse, o RADV-Xclipse (o upstream no 950/960), senão o driver do aparelho; PowerVR e Mali, sempre o do
-// aparelho (o PanVK do lado Android trava o gralloc do Mali). Um driver novo do automático fica em teste: duas aberturas
-// sem chegar a uma sessão pronta (Drivers.sessaoPronta, ~10 s de jogo) e ele volta ao anterior e é marcado ruim.
+// Automático: no Adreno, o Turnip preferido para o modelo (DriverCatalog.preferencias); no Xclipse, o RADV (o upstream
+// no 950/960); Mali e PowerVR, o driver do aparelho (os do Mali ficam para escolher à mão). Um driver novo fica em teste:
+// duas aberturas sem chegar a uma sessão pronta (Drivers.sessaoPronta, ~10 s de jogo) e ele volta ao anterior e é
+// marcado ruim. Vale também para o escolhido à mão na lista (os experimentais do Mali, por exemplo).
 final class Drivers {
     private static final String TAG = "Drivers";
     static final String SISTEMA = "system", AUTO = "";
     static final String MODO_AUTO = "auto", MODO_MANUAL = "manual";
     static final int INICIOS_ANTES_DE_REVERTER = 2; // UNREADY_STARTS_BEFORE_ROLLBACK
-    // os Turnip que o DroidDeck traz no APK (assets/drivers/adrenotools-<id>.zip, tools/prep_turnip_embutido.py)
+    // Turnip que podem vir no APK (assets/drivers/adrenotools-<id>.zip); hoje o APK não traz nenhum
     static final String EMB_A7XX = "turnip25.1.0", EMB_A8XX = "turnip-sdk36";
     static final List<String> EMBUTIDOS = Collections.unmodifiableList(Arrays.asList(EMB_A7XX, EMB_A8XX));
 
@@ -115,6 +114,15 @@ final class Drivers {
 
     static boolean instalado(Context c, String id) { return ler(c, id) != null; }
 
+    // o embutido está mesmo no APK?
+    static boolean temEmbutido(Context c, String id) {
+        try (InputStream in = c.getAssets().open("drivers/adrenotools-" + id + ".zip")) {
+            return in != null;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     static List<String> importados(Context c) {
         List<String> ids = new ArrayList<>();
         File[] ds = base(c).listFiles();
@@ -132,6 +140,8 @@ final class Drivers {
         Driver d = ler(c, id);
         if (d == null) return EMBUTIDOS.contains(id) ? "Turnip " + id.replace("turnip", "") + Tr.t(" (embutido)") : id;
         String n = EMBUTIDOS.contains(id) ? "Turnip " + id.replace("turnip", "") + Tr.t(" (embutido)") : d.nome;
+        // sem o "@autor" que alguns pacotes trazem no nome (nada de nomes de terceiros na tela)
+        n = n.replaceAll("\\s*[(\\[]@[^)\\]]*[)\\]]", "").replaceAll("\\s*@\\S+", "").trim();
         return (n + " " + (EMBUTIDOS.contains(id) ? "" : d.versao)).trim();
     }
 
@@ -142,7 +152,7 @@ final class Drivers {
         if (id.equals(android(c))) definirAndroid(c, AUTO);
     }
 
-    // ---------------------------------------------------------------- validação e instalação (TurnipDriver.adopt)
+    // ---------------------------------------------------------------- validação e instalação
     // Só pacotes AdrenoTools do lado Android: driver de Linux (glibc) ou de Wayland é recusado
     static String recusa(File dir) {
         File mf = new File(dir, "meta.json");
@@ -209,6 +219,19 @@ final class Drivers {
             nome = sugestao != null ? sugestao : "adrenotools-driver";
             if (nome.toLowerCase(Locale.US).endsWith(".zip")) nome = nome.substring(0, nome.length() - 4);
         }
+        // o mesmo pacote importado de novo: reaproveita o que já está instalado em vez de criar uma cópia "-2"
+        String lib = new JSONObject(new String(Files.readAllBytes(new File(tmp, "meta.json").toPath()), StandardCharsets.UTF_8)).optString("libraryName");
+        String hNovo = sha256(new File(tmp, lib));
+        File[] ja = base(c).listFiles();
+        if (hNovo != null && ja != null)
+            for (File d : ja) {
+                Driver x = d.isDirectory() && !d.getName().startsWith(".") ? ler(c, d.getName()) : null;
+                if (x != null && hNovo.equals(sha256(new File(d, x.biblioteca)))) {
+                    apagar(tmp);
+                    Log.i(TAG, "pacote igual ao já instalado " + x.pasta);
+                    return x.pasta;
+                }
+            }
         String id = nome.replaceAll("[^A-Za-z0-9._-]+", "_");
         if (id.isEmpty() || id.startsWith(".")) id = "driver" + id;
         String unico = id;
@@ -218,8 +241,8 @@ final class Drivers {
         return unico;
     }
 
-    // Um .zip qualquer: pacote AdrenoTools (meta.json + .so) ou pacote de par (manifest.json do DroidDeck, com as metades
-    // android e linux): deste só a metade android entra
+    // Um .zip qualquer: pacote AdrenoTools (meta.json + .so) ou pacote de par (manifest.json com as metades android e
+    // linux): deste só a metade android entra
     static String instalarZip(Context c, InputStream zip, String sugestao) throws Exception {
         File tmp = palco(c);
         boolean manter = false;
@@ -267,7 +290,7 @@ final class Drivers {
                 try (FileOutputStream o = new FileOutputStream(alvo)) {
                     for (int k; (k = z.read(buf)) > 0; ) {
                         total += k;
-                        if (total > (512L << 20)) throw new Exception(Tr.t("pacote grande demais")); // DriverBundle.MAX_BYTES
+                        if (total > (512L << 20)) throw new Exception(Tr.t("pacote grande demais")); 
                         o.write(buf, 0, k);
                     }
                 }
@@ -291,7 +314,7 @@ final class Drivers {
         return instalado(c, id);
     }
 
-    // ---------------------------------------------------------------- a escolha para o jogo (TurnipDriver.choose)
+    // ---------------------------------------------------------------- a escolha para o jogo
     // null = driver do aparelho
     static Driver paraJogo(Context c) {
         String id = escolher(c);
@@ -316,22 +339,23 @@ final class Drivers {
         }
         if (SISTEMA.equals(esc)) return null;
         if (!esc.isEmpty()) {
-            if (EMBUTIDOS.contains(esc) || instalado(c, esc)) return esc;
+            if ((EMBUTIDOS.contains(esc) && temEmbutido(c, esc)) || instalado(c, esc)) return esc;
             Log.w(TAG, "o driver escolhido \"" + esc + "\" sumiu; escolhendo pela GPU");
         }
-        return pelaGpu(g);
+        return pelaGpu(c, g);
     }
 
     // as Adreno 6xx de entrada (A605/A608/A610/A612/A613): o Turnip não desenha nelas
     static boolean adrenoBaixa(GpuInfo g) { return g.familia == GpuInfo.Familia.A6XX && g.modelo >= 600 && g.modelo < 615; }
 
-    static String pelaGpu(GpuInfo g) {
-        if (GpuInfo.hal() != null) return null; // PowerVR / Xclipse sem par: o driver do aparelho
-        if (g.familia == GpuInfo.Familia.NAO_ADRENO || g.familia.mali()) return null;
-        return peloModelo(g.modelo, Build.VERSION.SDK_INT);
+    static String pelaGpu(Context c, GpuInfo g) {
+        if (GpuInfo.hal() != null) return null; // PowerVR / Xclipse sem driver baixado: o driver do aparelho
+        if (g.familia == GpuInfo.Familia.NAO_ADRENO || g.familia.mali() || adrenoBaixa(g)) return null;
+        String e = peloModelo(g.modelo, Build.VERSION.SDK_INT);
+        return e != null && temEmbutido(c, e) ? e : null;
     }
 
-    // TurnipDriver.chooseByModel; o embutido A6xx do DroidDeck não está no repositório dele: no A6xx, o do aparelho
+    // no A6xx, o do aparelho
     static String peloModelo(int modelo, int sdk) {
         if (modelo >= 800) return EMB_A8XX;
         if (modelo >= 700) return EMB_A7XX;
@@ -339,7 +363,7 @@ final class Drivers {
         return sdk >= 36 ? EMB_A8XX : EMB_A7XX;
     }
 
-    // ---------------------------------------------------------------- teste do driver novo (AutoDriverTrial)
+    // ---------------------------------------------------------------- teste do driver novo
     static String liberacaoEmTeste(Context c) {
         JSONObject t = estado(c).optJSONObject("teste");
         return t == null ? null : t.optString("release", null);
@@ -353,7 +377,7 @@ final class Drivers {
         gravar(c, e);
     }
 
-    // a GameActivity abriu com este driver (displayStarting/sessionStarting)
+    // a GameActivity abriu com este driver
     static void jogoIniciando(Context c, String tela) {
         JSONObject e = estado(c);
         JSONObject t = e.optJSONObject("teste");
@@ -363,7 +387,7 @@ final class Drivers {
         gravar(c, e);
     }
 
-    // o jogo apresentou quadros suficientes com o driver em teste: fica (AutoDriverTrial.sessionReady)
+    // o jogo apresentou quadros suficientes com o driver em teste: fica
     static void sessaoPronta(Context c) {
         JSONObject e = estado(c);
         JSONObject t = e.optJSONObject("teste");
@@ -376,7 +400,7 @@ final class Drivers {
         podar(c, new HashSet<>(Collections.singletonList(tela)));
     }
 
-    // duas aberturas sem sessão pronta: volta ao anterior e marca a liberação como ruim (AutoDriverTrial.rollBack)
+    // duas aberturas sem sessão pronta: volta ao anterior e marca a liberação como ruim
     static String reverterSeDevido(Context c) {
         JSONObject e = estado(c);
         JSONObject t = e.optJSONObject("teste");
@@ -395,7 +419,7 @@ final class Drivers {
         return t.optString("name");
     }
 
-    // apaga os drivers que o automático baixou e não estão mais em uso (AutoDriverTrial.prune)
+    // apaga os drivers que o automático baixou e não estão mais em uso
     static void podar(Context c, Set<String> manter) {
         JSONObject e = estado(c);
         Set<String> donos = conjunto(e, "autoInstalados");
@@ -409,21 +433,27 @@ final class Drivers {
         gravar(c, e);
     }
 
-    // ---------------------------------------------------------------- automático e escolha à mão (DriverMenus)
+    // ---------------------------------------------------------------- automático e escolha à mão
     interface Aviso { void status(String texto); }
 
     // Roda numa thread: decide e, se preciso, baixa e instala. O texto vai para a tela de drivers.
     static void automatico(Context c, boolean forcar, Aviso av) {
-        if (!MODO_AUTO.equals(modo(c))) return;
-        GpuInfo g = GpuInfo.detectar(c);
-        if (g.familia == GpuInfo.Familia.POWERVR && !g.xclipse() && !GpuInfo.xclipseHal()) {
-            definirAndroid(c, AUTO);
-            av.status(Tr.t("PowerVR: a tela usa o driver do aparelho"));
+        String revertido = reverterSeDevido(c); // vale também para o escolhido à mão
+        if (revertido != null) {
+            av.status(revertido + Tr.t(" não abriu o jogo em ") + INICIOS_ANTES_DE_REVERTER + Tr.t(" tentativas: voltou o driver anterior"));
             return;
         }
-        if (g.familia.mali()) {
+        if (!MODO_AUTO.equals(modo(c))) return;
+        GpuInfo g = GpuInfo.detectar(c);
+        DriverCatalog.Secao sec = DriverCatalog.secao(g);
+        if (sec == DriverCatalog.Secao.POWERVR || sec == null) {
+            definirAndroid(c, AUTO);
+            av.status(g.rotulo() + Tr.t(": a tela usa o driver do aparelho"));
+            return;
+        }
+        if (sec == DriverCatalog.Secao.MALI) {
             if (!AUTO.equals(android(c))) definirAndroid(c, AUTO);
-            av.status(g.nome + Tr.t(": a tela usa o driver do aparelho (o PanVK do lado Android trava o gralloc do Mali)"));
+            av.status(g.nome + Tr.t(": o driver do aparelho; MaliSX2 e PanVK estão na lista para testar"));
             return;
         }
         if (adrenoBaixa(g)) {
@@ -431,69 +461,46 @@ final class Drivers {
             av.status(g.nome + Tr.t(": a tela usa o driver do aparelho (o Turnip deixa a tela preta nesta GPU)"));
             return;
         }
-        String revertido = reverterSeDevido(c);
-        if (revertido != null) {
-            av.status(revertido + Tr.t(" não abriu o jogo em ") + INICIOS_ANTES_DE_REVERTER + Tr.t(" tentativas: voltou o driver anterior"));
-            return;
-        }
-        int sdk = Build.VERSION.SDK_INT;
-        Integer blob = GpuInfo.blob(c);
-        Set<String> ruins = ruins(c);
-        if (DriverCatalog.recomendado(g, new ArrayList<>(), DriverCatalog.regras(c), ruins, sdk, blob) == null) {
+        if (DriverCatalog.preferencias(g).isEmpty()) {
             av.status(Tr.t("Nenhum driver a definir para ") + g.nome + Tr.t(": a tela usa o driver do aparelho"));
             return;
         }
         String problema = null;
-        if (forcar || DriverCatalog.velha(c, g.familia.adreno())) {
+        if (forcar || DriverCatalog.velha(c, sec)) {
             av.status(Tr.t("Procurando os drivers mais novos…"));
             try {
-                DriverCatalog.atualizar(c, g.familia.adreno());
+                DriverCatalog.atualizar(c, sec);
             } catch (Exception ex) {
                 problema = ex.getMessage();
             }
         }
-        DriverCatalog.Consulta q = DriverCatalog.guardada(c);
-        List<DriverCatalog.Par> pares = DriverCatalog.pares(q == null ? new ArrayList<>() : q.assets);
-        String chave = DriverCatalog.recomendado(g, pares, DriverCatalog.regras(c), ruins, sdk, blob);
-        DriverCatalog.Par par = null;
-        for (DriverCatalog.Par p : pares) if (p.chave.equals(chave)) par = p;
+        Set<String> ruins = ruins(c);
+        DriverCatalog.Asset a = DriverCatalog.recomendado(g, DriverCatalog.guardada(c), ruins);
         String usando = rotulo(c, escolher(c) == null ? SISTEMA : escolher(c));
-        if (par != null && par.completo()) {
-            String inst = DriverCatalog.instalado(c, par.arquivo());
-            if (inst != null && inst.equals(android(c))) {
-                av.status(problema != null ? Tr.t("Em dia (a consulta falhou: ") + problema + ")" : Tr.t("Em dia: ") + par.nome + " " + par.versao());
-                return;
-            }
-        }
-        if (g.familia == GpuInfo.Familia.POWERVR && (par == null || !par.completo())) {
-            definirAndroid(c, AUTO);
-            av.status(Tr.t("O RADV do Xclipse não está publicado agora: a tela usa o driver do aparelho"));
-            return;
-        }
-        if (par == null || !par.completo()) {
+        if (a == null) {
+            if (sec == DriverCatalog.Secao.XCLIPSE) definirAndroid(c, AUTO);
             av.status((problema != null ? Tr.t("Não deu para consultar (") + problema + ")" : Tr.t("O driver recomendado ainda não foi publicado"))
                     + Tr.t("; usando ") + usando);
             return;
         }
-        if (ruins.contains(par.liberacao())) {
-            av.status(Tr.t("Pulando ") + par.nome + " " + par.versao() + Tr.t(", que falhou antes; usando ") + usando);
+        String inst = DriverCatalog.instalado(c, a);
+        if (inst != null && inst.equals(android(c))) {
+            av.status(problema != null ? Tr.t("Em dia (a consulta falhou: ") + problema + ")" : Tr.t("Em dia: ") + a.titulo());
             return;
         }
-        instalarPar(c, par, true, av);
+        instalar(c, a, true, av);
     }
 
-    // baixa (ou reaproveita) a metade Android do par e a põe em uso; no automático, em teste
-    static boolean instalarPar(Context c, DriverCatalog.Par par, boolean auto, Aviso av) {
-        DriverCatalog.Asset a = par.arquivo();
-        if (a == null) return false;
+    // baixa (ou reaproveita) o driver e o põe em uso, em teste até o jogo abrir
+    static boolean instalar(Context c, DriverCatalog.Asset a, boolean auto, Aviso av) {
         try {
             String id = DriverCatalog.instalado(c, a);
             boolean baixou = false;
             if (id == null) {
-                av.status(Tr.t("Baixando ") + par.nome + " " + par.versao() + "…");
-                File z = DriverCatalog.baixar(c, a, pct -> av.status(Tr.t("Baixando ") + par.nome + " " + par.versao() + "… " + pct + "%"));
+                av.status(Tr.t("Baixando ") + a.titulo() + "…");
+                File z = DriverCatalog.baixar(c, a, pct -> av.status(Tr.t("Baixando ") + a.titulo() + "… " + pct + "%"));
                 try (InputStream in = new FileInputStream(z)) {
-                    id = instalarZip(c, in, par.nome + "-" + par.versao());
+                    id = instalarZip(c, in, a.titulo());
                 } finally {
                     //noinspection ResultOfMethodCallIgnored
                     z.delete();
@@ -503,22 +510,22 @@ final class Drivers {
             }
             JSONObject e = estado(c);
             String anterior = e.optString("android", AUTO);
-            if (DriverCatalog.ehNaoAdreno(par.chave)) { Set<String> n = conjunto(e, "naoAdreno"); n.add(id); por(e, "naoAdreno", n); }
+            DriverCatalog.Fonte f = a.f();
+            if (f != null && f.secao == DriverCatalog.Secao.MALI) { Set<String> n = conjunto(e, "naoAdreno"); n.add(id); por(e, "naoAdreno", n); }
             por(e, "android", id);
-            if (!auto) por(e, "modo", MODO_MANUAL);
+            por(e, "modo", auto ? MODO_AUTO : MODO_MANUAL);
             if (auto) { Set<String> d = conjunto(e, "autoInstalados"); d.add(id); por(e, "autoInstalados", d); }
             gravar(c, e);
-            if (auto && !anterior.equals(id)) {
+            if (!anterior.equals(id)) {
                 JSONObject t = estado(c).optJSONObject("teste");
                 String antes = t != null ? t.optString("previous") : anterior;
-                comecarTeste(c, par.liberacao(), par.nome + " " + par.versao(), id, antes);
-                Set<String> manter = new HashSet<>(Arrays.asList(antes, id));
-                podar(c, manter);
+                comecarTeste(c, a.liberacao(), a.titulo(), id, antes);
+                if (auto) podar(c, new HashSet<>(Arrays.asList(antes, id)));
             }
-            av.status((baixou ? Tr.t("Atualizado para ") : Tr.t("Usando ")) + par.nome + " " + par.versao() + (auto ? Tr.t(" (em teste até o jogo abrir)") : ""));
+            av.status((baixou ? Tr.t("Instalado: ") : Tr.t("Usando ")) + a.titulo() + Tr.t(" (em teste até o jogo abrir)"));
             return true;
         } catch (Exception ex) {
-            Log.w(TAG, "par " + par.chave, ex);
+            Log.w(TAG, "driver " + a.nome, ex);
             av.status(ex instanceof IllegalArgumentException ? ex.getMessage() : Tr.t("Não baixou: ") + ex.getMessage());
             return false;
         }
@@ -564,6 +571,19 @@ final class Drivers {
         }
         try { DriverCatalog.escrever(feitos, novo.toString()); } catch (Exception ignorada) { /* tenta na próxima */ }
         return n;
+    }
+
+    static String sha256(File f) {
+        try (InputStream in = new FileInputStream(f)) {
+            java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+            byte[] buf = new byte[1 << 16];
+            for (int n; (n = in.read(buf)) > 0; ) md.update(buf, 0, n);
+            StringBuilder h = new StringBuilder();
+            for (byte b : md.digest()) h.append(String.format(Locale.US, "%02x", b));
+            return h.toString();
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     static void apagar(File f) {

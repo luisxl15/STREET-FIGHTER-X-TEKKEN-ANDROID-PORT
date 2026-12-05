@@ -139,7 +139,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         }
         ativa = this;
         // driver Vulkan: o libvulkan.so do APK (runtime/vkshim) lê isto no próprio carregamento, que é o do vitart
-        // (critérios do DroidDeck: Drivers.paraJogo; a abertura conta para o teste de um driver novo)
+        // (Drivers.paraJogo; a abertura conta para o teste de um driver novo)
         try {
             Drivers.Driver d = Drivers.paraJogo(this);
             if (d != null) Drivers.jogoIniciando(this, d.pasta);
@@ -319,15 +319,31 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     @SuppressWarnings("unused")
     static void sairDoJogo(String ignorado) {
         GameActivity a = ativa;
-        if (a != null) a.ui.post(a::sair);
+        if (a != null) a.ui.post(a::voltarAoLancador);
     }
 
+    // "Fechar o jogo" do menu ≡: fecha tudo
     @Override
     public void sair() {
-        // o jogo e a prévia abrem numa tarefa nova (que fecha a do lançador): sair reabre o lançador em vez de cair
-        // na tela inicial do Android
-        finish(); // SFxT: sem lançador, sair fecha o jogo
+        finishAndRemoveTask();
         Process.killProcess(Process.myPid());
+    }
+
+    // O jogo e a prévia abrem numa tarefa nova (que fecha a do lançador): sem reabrir o lançador, sair caía na tela
+    // inicial do Android. Abre o lançador (sem a abertura de novo) e mata este processo; o do lançador é outro.
+    @Override
+    public void voltarAoLancador() {
+        try {
+            Intent i = new Intent(this, LauncherActivity.class);
+            i.putExtra(LauncherActivity.EXTRA_SEM_ABERTURA, true);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+            startActivity(i);
+            overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
+        } catch (Exception e) {
+            android.util.Log.w("vitart", "não reabriu o lançador", e);
+        }
+        finish();
+        ui.postDelayed(() -> Process.killProcess(Process.myPid()), 300);
     }
 
     @Override
@@ -339,7 +355,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     // sem querer (use o menu do ≡); na prévia, volta ao lançador
     private void voltarDoSistema() {
         if (controles != null && controles.voltar()) return;
-        if (PREVIA.equals(getIntent().getStringExtra(EXTRA_PRINCIPAL))) sair();
+        if (PREVIA.equals(getIntent().getStringExtra(EXTRA_PRINCIPAL))) voltarAoLancador();
     }
 
     // fundo da prévia: a arte-chave do jogo escurecida, ou pedra
@@ -447,7 +463,27 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             return super.dispatchKeyEvent(e);
         boolean desce = e.getAction() == KeyEvent.ACTION_DOWN;
         if (e.getAction() != KeyEvent.ACTION_DOWN && e.getAction() != KeyEvent.ACTION_UP) return super.dispatchKeyEvent(e);
-        if (doControle(e.getDevice()) || KeyEvent.isGamepadButton(k)) {
+        boolean doCtrl = doControle(e.getDevice()) || KeyEvent.isGamepadButton(k);
+        // o menu ≡ pelo controle: Home (BUTTON_MODE) ou L3+R3 juntos abrem e fecham; com ele aberto o controle só anda nele
+        if (k == KeyEvent.KEYCODE_BUTTON_MODE) {
+            if (desce && e.getRepeatCount() == 0) abrirFecharMenu();
+            return true;
+        }
+        if (doCtrl && desce && e.getRepeatCount() == 0 && (k == KeyEvent.KEYCODE_BUTTON_THUMBL || k == KeyEvent.KEYCODE_BUTTON_THUMBR)) {
+            int outro = k == KeyEvent.KEYCODE_BUTTON_THUMBL ? ControlesView.R3 : ControlesView.L3;
+            if ((fisBotoes & outro) != 0) { abrirFecharMenu(); return true; }
+        }
+        // prévia dos controles (sem jogo rodando): o ○/B ou o voltar do controle voltam ao lançador
+        if (doCtrl && PREVIA.equals(getIntent().getStringExtra(EXTRA_PRINCIPAL)) && (controles == null || !controles.menuAberto())
+                && (k == KeyEvent.KEYCODE_BUTTON_B || k == KeyEvent.KEYCODE_BACK)) {
+            if (!desce && e.getRepeatCount() == 0) voltarDoSistema();
+            return true;
+        }
+        if (controles != null && controles.menuAberto() && (doCtrl || ehDirecional(k))) {
+            if (desce && (e.getRepeatCount() == 0 || ehDirecional(k))) controles.teclaMenu(k);
+            return true;
+        }
+        if (doCtrl) {
             int bit = k == KeyEvent.KEYCODE_BACK ? ControlesView.SELECT : botaoDoControle(k);
             if (bit != 0) {
                 fisBotoes = desce ? fisBotoes | bit : fisBotoes & ~bit;
@@ -465,8 +501,60 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         return super.dispatchKeyEvent(e);
     }
 
+    private static boolean ehDirecional(int k) {
+        return k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN || k == KeyEvent.KEYCODE_DPAD_LEFT
+                || k == KeyEvent.KEYCODE_DPAD_RIGHT || k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER;
+    }
+
+    // abre/fecha o menu ≡ e solta o que o jogo achava que estava apertado
+    private void abrirFecharMenu() {
+        if (controles == null) return;
+        controles.alternarMenu();
+        fisBotoes = 0;
+        hatBotoes = 0;
+        fisLx = fisLy = fisRx = fisRy = 0;
+        fisL2 = fisR2 = 0;
+        enviar(2);
+    }
+
+    private int direcaoMenu; // a direção do analógico/cruz (eixos) no menu: anda uma vez por inclinação
+
+    // eixos de um controle com o menu aberto: cruz em eixo (HAT) ou analógico esquerdo viram cima/baixo/esquerda/direita
+    private void eixosNoMenu(MotionEvent e) {
+        float hx = e.getAxisValue(MotionEvent.AXIS_HAT_X), hy = e.getAxisValue(MotionEvent.AXIS_HAT_Y);
+        float x = e.getAxisValue(MotionEvent.AXIS_X), y = e.getAxisValue(MotionEvent.AXIS_Y);
+        if (Math.abs(hx) < 0.5f && Math.abs(hy) < 0.5f) { hx = Math.abs(x) > 0.6f ? x : 0; hy = Math.abs(y) > 0.6f ? y : 0; }
+        int d = Math.abs(hy) >= Math.abs(hx) ? (hy < -0.5f ? KeyEvent.KEYCODE_DPAD_UP : hy > 0.5f ? KeyEvent.KEYCODE_DPAD_DOWN : 0)
+                : (hx < -0.5f ? KeyEvent.KEYCODE_DPAD_LEFT : hx > 0.5f ? KeyEvent.KEYCODE_DPAD_RIGHT : 0);
+        if (d != direcaoMenu && d != 0) controles.teclaMenu(d);
+        direcaoMenu = d;
+    }
+
+    // Repouso de cada eixo por aparelho (o primeiro valor visto): gatilho que descansa em -1 (Z/RZ em vários controles)
+    // ou um sensor do celular que se apresenta como joystick não contam como "o controle mexeu" e não escondem os botões
+    private final java.util.Map<Integer, float[]> repouso = new java.util.HashMap<>();
+
+    private boolean mexeu(MotionEvent e) {
+        int[] eixos = {MotionEvent.AXIS_X, MotionEvent.AXIS_Y, MotionEvent.AXIS_Z, MotionEvent.AXIS_RZ, MotionEvent.AXIS_LTRIGGER,
+                MotionEvent.AXIS_RTRIGGER, MotionEvent.AXIS_BRAKE, MotionEvent.AXIS_GAS, MotionEvent.AXIS_HAT_X, MotionEvent.AXIS_HAT_Y};
+        float[] base = repouso.get(e.getDeviceId());
+        if (base == null) {
+            base = new float[eixos.length];
+            for (int i = 0; i < eixos.length; i++) base[i] = e.getAxisValue(eixos[i]);
+            repouso.put(e.getDeviceId(), base);
+            return false;
+        }
+        float soma = 0;
+        for (int i = 0; i < eixos.length; i++) soma += Math.abs(e.getAxisValue(eixos[i]) - base[i]);
+        return soma > 0.6f;
+    }
+
     @Override
     public boolean dispatchGenericMotionEvent(MotionEvent e) {
+        if (doControle(e.getDevice()) && e.getAction() == MotionEvent.ACTION_MOVE && controles != null && controles.menuAberto()) {
+            eixosNoMenu(e);
+            return true;
+        }
         if (doControle(e.getDevice()) && e.getAction() == MotionEvent.ACTION_MOVE) {
             InputDevice d = e.getDevice();
             fisLx = zona(e, d, MotionEvent.AXIS_X);
@@ -478,8 +566,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             float hx = e.getAxisValue(MotionEvent.AXIS_HAT_X), hy = e.getAxisValue(MotionEvent.AXIS_HAT_Y);
             hatBotoes = (hx < -0.5f ? ControlesView.ESQUERDA : 0) | (hx > 0.5f ? ControlesView.DIREITA : 0)
                     | (hy < -0.5f ? ControlesView.CIMA : 0) | (hy > 0.5f ? ControlesView.BAIXO : 0);
-            if (Math.abs(fisLx) + Math.abs(fisLy) + Math.abs(fisRx) + Math.abs(fisRy) + fisL2 + fisR2 > 0.2f || hatBotoes != 0)
-                controles.controleFisico();
+            if (mexeu(e)) controles.controleFisico();
             enviar(2);
             return true;
         }

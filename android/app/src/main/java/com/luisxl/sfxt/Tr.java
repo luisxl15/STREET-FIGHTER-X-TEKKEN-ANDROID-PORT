@@ -358,6 +358,55 @@ final class Tr {
         p("vaga automática: ", "automatic slot: ", "espacio automático: ", "emplacement automatique : ", "automatischer Platz: ", "posto automatico: ");
         p("vaga ", "slot ", "espacio ", "emplacement ", "Platz ", "posto ");
         p("; desligado para abrir a vaga: ", "; turned off to free the slot: ", "; desactivado para liberar el espacio: ", " ; désactivé pour libérer l'emplacement : ", "; ausgeschaltet, um den Platz freizugeben: ", "; disattivata per liberare il posto: ");
+        // drivers por GPU, voltar, menu do jogo
+        p("Importar", "Import", "Importar", "Importer", "Importieren", "Importa");
+        p("Atualizar", "Update", "Actualizar", "Actualiser", "Aktualisieren", "Aggiorna");
+        p("Buscando…", "Searching…", "Buscando…", "Recherche…", "Suche…", "Ricerca…");
+        p("Apagar", "Delete", "Borrar", "Supprimer", "Löschen", "Elimina");
+        p("Toque de novo", "Tap again", "Toca otra vez", "Touchez encore", "Erneut tippen", "Tocca di nuovo");
+        p("Aviso", "Notice", "Aviso", "Avertissement", "Hinweis", "Avviso");
+        p("Alguns mods não funcionam em roupa alternativa ou com substituição do personagem principal, isso não é um problema do port, é uma limitação do jogo. Por favor, em caso de crash, mude o modo em que o mod é carregado.",
+                "Some mods don't work on the alternate costume or when replacing the main character. This isn't a problem with the port, it's a limitation of the game. If the game crashes, please change the mode the mod is loaded in.",
+                "Algunos mods no funcionan con el traje alternativo o al sustituir al personaje principal. No es un problema del port, es una limitación del juego. Si el juego se cierra, cambia el modo en que se carga el mod.",
+                "Certains mods ne fonctionnent pas avec la tenue alternative ou en remplaçant le personnage principal. Ce n'est pas un problème du portage, c'est une limite du jeu. En cas de plantage, changez le mode de chargement du mod.",
+                "Manche Mods funktionieren nicht mit dem alternativen Kostüm oder beim Ersetzen der Hauptfigur. Das ist kein Problem der Portierung, sondern eine Einschränkung des Spiels. Bei einem Absturz ändere bitte den Modus, in dem der Mod geladen wird.",
+                "Alcune mod non funzionano con il costume alternativo o sostituendo il personaggio principale. Non è un problema del port, è un limite del gioco. In caso di crash, cambia la modalità con cui la mod viene caricata.");
+        p("Importar driver (.zip)", "Import driver (.zip)", "Importar driver (.zip)", "Importer un pilote (.zip)", "Treiber importieren (.zip)", "Importa driver (.zip)");
+        p("Toque de novo para apagar", "Tap again to delete", "Toca otra vez para borrar", "Touchez à nouveau pour supprimer", "Zum Löschen erneut tippen", "Tocca di nuovo per eliminare");
+        p("Apagar o driver em uso", "Delete the driver in use", "Borrar el driver en uso", "Supprimer le pilote utilisé", "Verwendeten Treiber löschen", "Elimina il driver in uso");
+        p("Nenhum driver baixado em uso", "No downloaded driver in use", "Ningún driver descargado en uso", "Aucun pilote téléchargé utilisé", "Kein heruntergeladener Treiber aktiv", "Nessun driver scaricato in uso");
+        p("Importe na seção da sua GPU", "Import from your GPU's section", "Importa en la sección de tu GPU", "Importez dans la section de votre GPU", "Im Abschnitt deiner GPU importieren", "Importa nella sezione della tua GPU");
+        p("Apagado: ", "Deleted: ", "Borrado: ", "Supprimé : ", "Gelöscht: ", "Eliminato: ");
+        p("Aperte voltar de novo para sair", "Press back again to exit", "Pulsa atrás otra vez para salir", "Appuyez à nouveau sur retour pour quitter", "Zum Beenden erneut Zurück drücken", "Premi di nuovo indietro per uscire");
+        p("Detectada: ", "Detected: ", "Detectada: ", "Détectée : ", "Erkannt: ", "Rilevata: ");
+        p("Procurando…", "Searching…", "Buscando…", "Recherche…", "Suche…", "Ricerca…");
+        p("Recomendado", "Recommended", "Recomendado", "Recommandé", "Empfohlen", "Consigliato");
+        p("Para ", "For ", "Para ", "Pour ", "Für ", "Per ");
+        p("experimental", "experimental", "experimental", "expérimental", "experimentell", "sperimentale");
+        p("não abriu o jogo antes", "did not start the game before", "no abrió el juego antes", "n'a pas lancé le jeu avant", "hat das Spiel vorher nicht gestartet", "non ha avviato il gioco prima");
+        p("instalado", "installed", "instalado", "installé", "installiert", "installato");
+        p("Nenhum driver da comunidade", "No community driver", "Ningún controlador de la comunidad", "Aucun pilote communautaire", "Kein Community-Treiber", "Nessun driver della community");
+        p("Ainda não há driver aberto publicado para as PowerVR de celular; fica o do aparelho", "There is no open driver published for phone PowerVR GPUs yet; the device driver stays", "Aún no hay controlador abierto publicado para las PowerVR de móvil; se queda el del dispositivo", "Aucun pilote libre n'est encore publié pour les PowerVR de téléphone ; le pilote de l'appareil reste", "Für Handy-PowerVR gibt es noch keinen offenen Treiber; der Gerätetreiber bleibt", "Non c'è ancora un driver aperto per le PowerVR dei telefoni; resta quello del dispositivo");
+        p("Procurando os drivers…", "Looking for drivers…", "Buscando los controladores…", "Recherche des pilotes…", "Suche nach Treibern…", "Ricerca dei driver…");
+        p("Lista ainda não baixada", "List not downloaded yet", "Lista aún no descargada", "Liste pas encore téléchargée", "Liste noch nicht geladen", "Elenco non ancora scaricato");
+        p("Toque para buscar os drivers desta GPU", "Tap to fetch the drivers for this GPU", "Toca para buscar los controladores de esta GPU", "Touchez pour chercher les pilotes de ce GPU", "Tippen, um die Treiber dieser GPU zu laden", "Tocca per cercare i driver di questa GPU");
+        p("Nenhum driver publicado agora", "No driver published right now", "Ningún controlador publicado ahora", "Aucun pilote publié pour l'instant", "Derzeit kein Treiber veröffentlicht", "Nessun driver pubblicato ora");
+        p("Driver para ", "Driver for ", "Controlador para ", "Pilote pour ", "Treiber für ", "Driver per ");
+        p(", não para ", ", not for ", ", no para ", ", pas pour ", ", nicht für ", ", non per ");
+        p("DETECTADA", "DETECTED", "DETECTADA", "DÉTECTÉ", "ERKANNT", "RILEVATA");
+        p(": o driver do aparelho; MaliSX2 e PanVK estão na lista para testar", ": the device driver; MaliSX2 and PanVK are in the list to try", ": el controlador del dispositivo; MaliSX2 y PanVK están en la lista para probar", " : le pilote de l'appareil ; MaliSX2 et PanVK sont dans la liste pour essayer", ": der Gerätetreiber; MaliSX2 und PanVK stehen zum Testen in der Liste", ": il driver del dispositivo; MaliSX2 e PanVK sono nell'elenco da provare");
+        p("Instalado: ", "Installed: ", "Instalado: ", "Installé : ", "Installiert: ", "Installato: ");
+        p("Adreno 6xx/7xx/8xx · Android 11+", "Adreno 6xx/7xx/8xx · Android 11+", "Adreno 6xx/7xx/8xx · Android 11+", "Adreno 6xx/7xx/8xx · Android 11+", "Adreno 6xx/7xx/8xx · Android 11+", "Adreno 6xx/7xx/8xx · Android 11+");
+        p("Adreno 6xx/7xx · Mesa sem mudanças", "Adreno 6xx/7xx · unmodified Mesa", "Adreno 6xx/7xx · Mesa sin cambios", "Adreno 6xx/7xx · Mesa sans modification", "Adreno 6xx/7xx · unverändertes Mesa", "Adreno 6xx/7xx · Mesa senza modifiche");
+        p("Adreno 710/720/722 (teste)", "Adreno 710/720/722 (test)", "Adreno 710/720/722 (prueba)", "Adreno 710/720/722 (test)", "Adreno 710/720/722 (Test)", "Adreno 710/720/722 (test)");
+        p("Snapdragon 8 Gen 2 com One UI", "Snapdragon 8 Gen 2 on One UI", "Snapdragon 8 Gen 2 con One UI", "Snapdragon 8 Gen 2 sous One UI", "Snapdragon 8 Gen 2 mit One UI", "Snapdragon 8 Gen 2 con One UI");
+        p("Xclipse 950/960 e mais novas", "Xclipse 950/960 and newer", "Xclipse 950/960 y más nuevas", "Xclipse 950/960 et plus récents", "Xclipse 950/960 und neuer", "Xclipse 950/960 e più recenti");
+        p("o GitHub limitou as consultas; tente de novo em alguns minutos", "GitHub rate-limited the requests; try again in a few minutes", "GitHub limitó las consultas; inténtalo de nuevo en unos minutos", "GitHub a limité les requêtes ; réessayez dans quelques minutes", "GitHub hat die Anfragen begrenzt; in ein paar Minuten erneut versuchen", "GitHub ha limitato le richieste; riprova tra qualche minuto");
+        p("o GitHub respondeu ", "GitHub answered ", "GitHub respondió ", "GitHub a répondu ", "GitHub antwortete ", "GitHub ha risposto ");
+        p("o arquivo não tem soma de verificação publicada", "the file has no published checksum", "el archivo no tiene suma de verificación publicada", "le fichier n'a pas de somme de contrôle publiée", "die Datei hat keine veröffentlichte Prüfsumme", "il file non ha un checksum pubblicato");
+        p("download respondeu ", "download answered ", "la descarga respondió ", "le téléchargement a répondu ", "Download antwortete ", "il download ha risposto ");
+        p("a soma de verificação não confere: download corrompido", "the checksum does not match: corrupted download", "la suma de verificación no coincide: descarga dañada", "la somme de contrôle ne correspond pas : téléchargement corrompu", "die Prüfsumme stimmt nicht: Download beschädigt", "il checksum non corrisponde: download danneggiato");
+        p("Fechar o jogo", "Close the game", "Cerrar el juego", "Fermer le jeu", "Spiel schließen", "Chiudi il gioco");
     }
 
     private Tr() {}
