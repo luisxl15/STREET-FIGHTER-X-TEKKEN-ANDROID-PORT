@@ -159,7 +159,16 @@ struct Timer {
     ~Timer() { acc += now_ns() - t0; }
 };
 
-constexpr const char *kPcacheFile = "vk_pipeline_cache.bin";
+// "_2" desde a v0.3.2: a v0.3.1 criava os pipelines em 3 threads no mesmo cache, e driver antigo (Adreno 512.5xx,
+// Mali) pode gravar um cache estragado assim (tela preta a cada abertura); o nome novo descarta o cache daquela versão.
+constexpr const char *kPcacheFile = "vk_pipeline_cache_2.bin";
+// Marca de "compilando": criada antes de criar os pipelines conhecidos e apagada depois. Se a abertura anterior caiu
+// no meio (driver que não aguenta algum pipeline da lista), ela ainda está lá: o cache do driver começa vazio e a lista
+// do APK fica de fora; na 2ª queda seguida, a lista deste aparelho também.
+constexpr const char *kMarcaCompilando = "vk_compilando.marca";
+int g_quedas_compilando = 0; // quantas aberturas seguidas caíram compilando (lido da marca no init)
+// depois de uma queda seguida de abertura boa sem a lista do APK, ela fica de fora de vez neste aparelho
+constexpr const char *kSemSemente = "vk_sem_lista_do_apk.marca";
 void save_pcache() {
     if (!g_pcache || !g_pcache_dirty) return;
     size_t n = 0;
@@ -1308,10 +1317,21 @@ std::atomic<bool> g_comp_ativo{false};
 void comeca() {
     std::unordered_map<uint64_t, std::vector<uint32_t>> spv;
     std::vector<Rec> recs;
-    ler_lista(kShaders, kPipes, false, spv, recs);
+    if (g_quedas_compilando < 2) ler_lista(kShaders, kPipes, false, spv, recs);
     const size_t locais = recs.size();
-    ler_lista("vk_semente_shaders.bin", "vk_semente_pipelines.bin", true, spv, recs);
-    if (recs.empty()) return;
+    FILE *ss = std::fopen(kSemSemente, "rb");
+    const bool sem_semente = ss != nullptr;
+    if (ss) std::fclose(ss);
+    if (g_quedas_compilando < 1 && !sem_semente) ler_lista("vk_semente_shaders.bin", "vk_semente_pipelines.bin", true, spv, recs);
+    if (recs.empty()) {
+        std::remove(kMarcaCompilando);
+        return;
+    }
+    if (FILE *m = std::fopen(kMarcaCompilando, "wb")) { // apagada no fim; se ficar, a próxima abertura sabe que caiu aqui
+        std::fprintf(m, "%d", g_quedas_compilando);
+        std::fflush(m);
+        std::fclose(m);
+    }
     vt::logf("vitart: pipelines conhecidos: %zu deste aparelho + %zu da lista do APK, criando antes do jogo", locais,
              recs.size() - locais);
     g_comp_total = (int)recs.size(), g_comp_feitos = 0, g_comp_ativo = true;
@@ -1335,8 +1355,15 @@ void comeca() {
     // em que a tela aparece): VITART_VK_COMPILAR_LENTO=ms espera esse tanto a mais por pipeline
     const char *lento_e = getenv("VITART_VK_COMPILAR_LENTO");
     const int lento = lento_e ? std::max(0, std::min(200, std::atoi(lento_e))) : 0;
+    // Uma thread no celular: várias criando ao mesmo tempo no mesmo VkPipelineCache derrubam ou estragam o cache em
+    // driver antigo (Adreno 512.5xx, Mali), mesmo o Vulkan permitindo. VITART_VK_THREADS=1..3 escolhe (teste).
     const unsigned hw = std::thread::hardware_concurrency();
-    const unsigned nt = std::max(1u, std::min(3u, hw > 2 ? hw - 2 : 1u));
+#ifdef __ANDROID__
+    unsigned nt = 1;
+#else
+    unsigned nt = std::max(1u, std::min(3u, hw > 2 ? hw - 2 : 1u));
+#endif
+    if (const char *te = getenv("VITART_VK_THREADS")) nt = (unsigned)std::max(1, std::min(3, std::atoi(te)));
     std::vector<std::thread> ths;
     for (unsigned k = 0; k < nt; k++)
         ths.emplace_back([&] {
@@ -1362,6 +1389,9 @@ void comeca() {
     recebe();
     g_pcache_dirty = true;
     save_pcache();
+    std::remove(kMarcaCompilando);
+    if (g_quedas_compilando > 0)
+        if (FILE *f = std::fopen(kSemSemente, "wb")) std::fclose(f); // sem a lista do APK deu certo: fica assim
     g_comp_ativo = false;
     vt::logf("vitart: pipelines conhecidos: %zu de %zu criados em %.0f ms (%u threads), antes do primeiro quadro", feitos.load(),
              recs.size(), (now_ns() - t0) / 1e6, nt);
@@ -2800,8 +2830,15 @@ bool init(bool validation, bool window) {
         // Cache de pipelines em disco: sem ele cada pipeline compila de novo a cada sessão (engasgos).
         std::vector<char> data;
         // VITART_VK_SEM_CACHE=1 (teste): começa sem o cache do driver, como na primeira abertura depois de instalar
-        static const bool sem_cache = getenv("VITART_VK_SEM_CACHE") && *getenv("VITART_VK_SEM_CACHE") == '1';
-        if (sem_cache) vt::logf("vitart: VITART_VK_SEM_CACHE=1: o cache de pipelines do driver é ignorado e regravado");
+        if (FILE *m = std::fopen(kMarcaCompilando, "rb")) {
+            if (std::fscanf(m, "%d", &g_quedas_compilando) != 1) g_quedas_compilando = 0;
+            std::fclose(m);
+            g_quedas_compilando = std::max(1, g_quedas_compilando + 1);
+            vt::logf("vitart: a abertura anterior caiu criando pipelines (%d vez(es) seguidas): cache do driver zerado, %s",
+                     g_quedas_compilando, g_quedas_compilando >= 2 ? "sem nenhuma lista" : "sem a lista do APK");
+        }
+        const bool sem_cache = (getenv("VITART_VK_SEM_CACHE") && *getenv("VITART_VK_SEM_CACHE") == '1') || g_quedas_compilando > 0;
+        if (sem_cache && !g_quedas_compilando) vt::logf("vitart: VITART_VK_SEM_CACHE=1: o cache de pipelines do driver é ignorado e regravado");
         if (FILE *f = sem_cache ? nullptr : std::fopen(kPcacheFile, "rb")) {
             std::fseek(f, 0, SEEK_END);
             data.resize((size_t)std::max(0L, std::ftell(f)));
@@ -2871,7 +2908,7 @@ bool init(bool validation, bool window) {
         !upload_texture(g_pbr_none, 1, 1, none))
         return false;
     if (!frame_flush(true)) return false;
-    pre::comeca(); // pipelines já vistos em sessões anteriores, criados em segundo plano
+    pre::comeca(); // pipelines já vistos (deste aparelho e da lista do APK), criados antes do primeiro quadro
     return true;
 }
 
