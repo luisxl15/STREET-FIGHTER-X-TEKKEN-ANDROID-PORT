@@ -60,7 +60,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     static native void nativeTouch(boolean down, float nx, float ny);
     static native void nativeKey(int vk, boolean down);
     static native boolean nativeTrophyTouch(int x, int y);
-    static native void nativeGraficos(int escala, int ampliacao); // ampliação: 0 bilinear, 1 pixel, 2 FSR
+    static native void nativeGraficos(int escala, int ampliacao); // ampliação: 0 desativada, 1 pixel, 2 FSR
     static native void nativeMenuGraficos(); // abre o menu de opções gráficas dentro do jogo
     static native void nativeMenuToque(int item, int acao); // toque no painel: item e -1/+1 (setas) ou 0 (nome)
     static native float[] nativeMenuRetangulo(); // painel aberto: [x, y, largura, altura] em frações da tela
@@ -69,14 +69,18 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     static volatile int[] menuGeometria;
     static native void nativeTrophyTop(float frac);
     static native int nativeContexto(); // contexto dos controles: -1 desconhecido, 0 menu, 1 seleção, 2 luta
+    static native float[] nativeMonitor(); // [ligado, quadros na tela/s, pior intervalo ms, quadros do jogo/s]
+    static native int[] nativeShaders();   // compilação antes do jogo: [feitos, total, compilando]
 
     // ControlesView consulta algumas vezes por segundo; sem a biblioteca (prévia do lançador) = desconhecido
     static int contexto() {
         try { return nativeContexto(); } catch (Throwable t) { return -1; }
     }
 
-    // onde acabam os controles do alto (fração da altura): o aviso de troféu desce para baixo deles
+    // onde acabam os controles do alto (fração da altura): o aviso de troféu desce para baixo deles (e o monitor)
     static void topoLivreTrofeu(float frac) {
+        GameActivity a = ativa;
+        if (a != null && a.monitor != null) a.monitor.topo(frac * a.getWindow().getDecorView().getHeight());
         try {
             nativeTrophyTop(frac);
         } catch (UnsatisfiedLinkError e) {
@@ -94,6 +98,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
 
     private static GameActivity ativa;
     private ControlesView controles;
+    private Monitor.MonitorView monitor;
     private final Handler ui = new Handler(Looper.getMainLooper());
 
     // o que a tela e o controle físico pedem, somados em enviar()
@@ -109,6 +114,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     @Override
     protected void onDestroy() {
         if (travaRede != null && travaRede.isHeld()) travaRede.release();
+        if (monitor != null) monitor.parar();
         super.onDestroy();
     }
 
@@ -163,20 +169,29 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::voltarDoSistema);
         Pastas.carregar(this);
         File pasta = Pastas.raiz();
-        if (previa) raiz.addView(new Fundo(this));
+        Fundo fundo = previa ? new Fundo(this) : null;
+        if (previa) raiz.addView(fundo);
         else {
             SurfaceView sv = new SurfaceView(this);
             sv.getHolder().addCallback(this);
             raiz.addView(sv);
         }
         controles = new ControlesView(this, this);
+        Estilo.carregar(this);
         controles.previa(previa);
+        if (fundo != null) controles.fundoPrevia(fundo.img);
         raiz.addView(controles);
+        if (!previa) {
+            monitor = new Monitor.MonitorView(this);
+            final ControlesView cv = controles;
+            monitor.menuAberto = () -> cv.menuAberto() || nativeMenuRetangulo() != null;
+            raiz.addView(monitor);
+            raiz.addView(new Monitor.CompilandoView(this));
+        }
         setContentView(raiz);
         telaCheia();
         nativeRefreshRate(Math.round(getWindowManager().getDefaultDisplay().getRefreshRate()));
         if (!previa) iniciar(pasta, principal);
-        else Toast.makeText(this, Tr.t("Prévia dos controles: o ≡ no alto abre as opções"), Toast.LENGTH_LONG).show();
     }
 
     // a mesma linha de comando do vitart.exe do PC, com a pasta copiada do PC no armazenamento do celular
@@ -194,6 +209,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         // abertura, senão trocar o idioma do Android ou do lançador deixava o jogo no idioma da instalação
         Opcoes.gravar(raiz, "language", Idioma.traducao(Idioma.atual(this)));
         nativeSetenv("VITART_SPV_DIR", new File(raiz, "shaders").getPath());
+        listasDeShaders(logs);
         limitesDoPack(); // antes do vitart_env.txt: ele pode mudar
         // diagnóstico: <pasta>/vitart_env.txt com CHAVE=valor por linha (as variáveis VITART_* do PC)
         File env = new File(raiz, "vitart_env.txt");
@@ -218,6 +234,32 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         a.add(libs + "/libvt_libsmart.so"); // SFxT: as duas bibliotecas a mais do jogo
         a.add(libs + "/libvt_libult.so");
         nativeStart(a.toArray(new String[0]), getFilesDir().getPath());
+    }
+
+    // Pipelines para compilar antes do jogo: a lista do APK (vk_semente_*.bin, juntada de aparelhos de teste) vai para a
+    // pasta do jogo nativo, que a lê junto com a deste aparelho (gxm_vk.cpp, pre::comeca). A deste aparelho é copiada
+    // para <pasta>/logs, onde dá para juntá-la à lista do APK seguinte.
+    private void listasDeShaders(File logs) {
+        for (String n : new String[]{"vk_semente_shaders.bin", "vk_semente_pipelines.bin"}) {
+            File f = new File(getFilesDir(), n);
+            try (InputStream in = getAssets().open(n); FileOutputStream out = new FileOutputStream(f)) {
+                byte[] buf = new byte[65536];
+                int k;
+                while ((k = in.read(buf)) > 0) out.write(buf, 0, k);
+            } catch (Exception e) {
+                //noinspection ResultOfMethodCallIgnored
+                f.delete(); // o APK não traz a lista
+            }
+        }
+        for (String n : new String[]{"vk_shaders.bin", "vk_pipelines.bin"}) {
+            File f = new File(getFilesDir(), n);
+            if (!f.isFile()) continue;
+            try {
+                Files.copy(f.toPath(), new File(logs, n).toPath(), StandardCopyOption.REPLACE_EXISTING);
+            } catch (Exception ignorada) {
+                // sem a cópia: só não dá para juntar à lista do APK
+            }
+        }
     }
 
     // o link.hlevars.txt vai no APK (casa com as bibliotecas desta versão)

@@ -1298,14 +1298,7 @@ public final class LauncherActivity extends Activity {
                 c.drawPath(br, rabo);
                 c.restore();
             } else if (qual == F_ATUALIZAR) { // seta circular: buscar a versão nova
-                RectF o = new RectF(cx - 9 * k, cy - 9 * k, cx + 9 * k, cy + 9 * k);
-                c.drawArc(o, -60, 300, false, s);
-                float ax = cx + 9 * k * (float) Math.cos(Math.toRadians(-60)), ay = cy + 9 * k * (float) Math.sin(Math.toRadians(-60));
-                Path p = new Path();
-                p.moveTo(ax - 5.5f * k, ay - 1.2f * k);
-                p.lineTo(ax, ay);
-                p.lineTo(ax + 0.8f * k, ay - 5.6f * k);
-                c.drawPath(p, s);
+                setaCircular(c, cx, cy, k, s);
                 if (etapaAtu != null) { // baixando: um ponto no meio
                     Paint m = new Paint(Paint.ANTI_ALIAS_FLAG);
                     m.setColor(0xFFFFFFFF);
@@ -2510,14 +2503,7 @@ public final class LauncherActivity extends Activity {
             } else if (i == B_ATUALIZAR) { // seta circular, gira enquanto busca
                 c.save();
                 if (ocupado) c.rotate((t * 300f) % 360f, cx, cy);
-                RectF o = new RectF(cx - 9 * u, cy - 9 * u, cx + 9 * u, cy + 9 * u);
-                c.drawArc(o, -60, 300, false, s);
-                float ax = cx + 9 * u * (float) Math.cos(Math.toRadians(-60)), ay = cy + 9 * u * (float) Math.sin(Math.toRadians(-60));
-                Path p = new Path();
-                p.moveTo(ax - 5.5f * u, ay - 1.2f * u);
-                p.lineTo(ax, ay);
-                p.lineTo(ax + 0.8f * u, ay - 5.6f * u);
-                c.drawPath(p, s);
+                setaCircular(c, cx, cy, u, s);
                 c.restore();
             } else { // lixeira; a tampa treme quando armada
                 float ab = armada ? (float) Math.sin(t * 18f) * 1.2f * u : 0f;
@@ -3786,5 +3772,21 @@ public final class LauncherActivity extends Activity {
                     return super.onKeyDown(k, e);
             }
         }
+    }
+
+    // seta circular (atualizar): arco de 300° aberto em cima à direita, a ponta cheia no fim do arco, no alto,
+    // apontando no sentido horário para a abertura
+    static void setaCircular(Canvas c, float cx, float cy, float k, Paint traco) {
+        float r = 8.5f * k;
+        c.drawArc(new RectF(cx - r, cy - r, cx + r, cy + r), -30, 300, false, traco);
+        float ex = cx, ey = cy - r; // fim do arco (-90°): a tangente horária aponta para a direita
+        Path p = new Path();
+        p.moveTo(ex + 5f * k, ey);
+        p.lineTo(ex - 1f * k, ey - 4.2f * k);
+        p.lineTo(ex - 1f * k, ey + 4.2f * k);
+        p.close();
+        Paint f = new Paint(Paint.ANTI_ALIAS_FLAG);
+        f.setColor(traco.getColor());
+        c.drawPath(p, f);
     }
 }

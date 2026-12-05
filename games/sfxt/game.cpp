@@ -70,7 +70,7 @@ const char *game_default_controls() {
 }
 
 bool game_wad_has_body(uint16_t, const std::string &) { return false; }
-// Opções gráficas: vitart_options.ini (resolucao=1..4 vezes a do Vita, ampliacao=fsr|bilinear|pixel, nitidez=0..100)
+// Opções gráficas: vitart_options.ini (resolucao=1..4 vezes a do Vita, ampliacao=fsr|desativada|pixel, nitidez=0..100)
 // e, no PC, F5/F6 baixam/sobem a resolução interna, F7 troca a ampliação e F8 a nitidez (aviso no canto da tela).
 std::string ini_str(const char *key, const char *def);
 void sfxt_prepara_dlc(); // dlc.cpp
@@ -85,7 +85,7 @@ static void aviso(const std::string &texto) {
     gvk::ovl::trophy_push(t);
 }
 static std::string descreve() {
-    static const char *modos[] = {"bilinear", "pixel", "FSR"};
+    static const char *modos[] = {"sem ampliação", "pixel", "FSR"};
     const uint32_t s = gvk::render_scale();
     char b[128];
     std::snprintf(b, sizeof b, "Resolução %ux (%ux%u) · %s · nitidez %d%%", s, 960 * s, 544 * s, modos[gvk::vkb::upscale_mode()],
@@ -150,6 +150,8 @@ static const bool g_vigia_quadro = (vt::watch_import(vigia_quadro), true);
 // (a mesma amostra do controle não cria "apertou agora" de novo: um golpe não sai dobrado) e o desenho fica um só; a
 // espera do vblank vira duas (hle_sys.cpp). Resultado: 30 quadros na tela e 60 passos de jogo por segundo.
 extern std::atomic<int> g_limite_fps; // hle_sys.cpp
+bool limite_30_por_pulo();            // hle_sys.cpp: em 30 o padrão é o pulo de desenho, e aqui tudo fica como em 60
+static bool trinta_antigo() { return g_limite_fps.load() == 30 && !limite_30_por_pulo(); }
 static std::atomic<vt::Thread *> g_t_update{nullptr}, g_t_main{nullptr};
 static thread_local bool g_na_segunda = false;
 static std::atomic<uint32_t> g_passos{0};
@@ -173,7 +175,7 @@ static void job_luta_gancho(arc_ctx *ctx, void (*orig)(arc_ctx *)) {
         std::memcpy(&p, &d0, 4);
         logf("vitart: passo da luta: s0 = %g s (this 0x%08x)", p, a0), visto++;
     }
-    if (g_na_segunda || g_limite_fps.load() != 30) return;
+    if (g_na_segunda || !trinta_antigo()) return;
     int n = g_job_extras.exchange(0);
     n = n < 0 ? 0 : n > 3 ? 3 : n;
     if (!n) return;
@@ -212,13 +214,7 @@ static void atualizacao_gancho(arc_ctx *ctx, void (*orig)(arc_ctx *)) {
             o = rd32(o + 4);
         }
     }
-    if (g_na_segunda || g_limite_fps.load() != 30) return;
-    static const bool pulo = getenv("VITART_SFXT_PULO") != nullptr;
-    if (pulo) { // experimento: o pulo de desenho do próprio motor (bandeira +0x44f0 do objeto do quadro) em quadros alternados
-        static uint32_t k = 0;
-        if (const uint32_t q = g_obj_quadro.load()) wr32(q + 0x44f0, (k++ & 1) ? 1u : 0u);
-        return;
-    }
+    if (g_na_segunda || !trinta_antigo()) return;
     // Quantos passos de 1/60 s o tempo real pede desde o quadro anterior: 2 a 30 quadros/s, 3 a 20, até 4 por quadro
     // (o aparelho que não segura nem 30 continuava em câmera lenta com 2 fixos). Uma pausa longa (carregamento) não
     // vira rajada: acima de 250 ms o saldo zera.
@@ -314,7 +310,7 @@ static void arvore_gancho(arc_ctx *ctx, void (*orig)(arc_ctx *)) {
     const uint32_t sp = ctx->r[13], r15 = ctx->r[15]; // depois da original: o retorno certo está em r15
     g_arvore++;
     int n = g_arvore_pedidos.exchange(0);
-    if (g_limite_fps.load() != 30 || n <= 0) return;
+    if (!trinta_antigo() || n <= 0) return;
     n = n > 3 ? 3 : n;
     const uint32_t ret = ctx->r[0];
     for (int k = 0; k < n; k++) {
@@ -386,7 +382,7 @@ static void espera_diag(arc_ctx *ctx, void (*orig)(arc_ctx *)) {
     n++, soma = soma + std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - ti).count();
     static const int modo = std::atoi(getenv("VITART_SFXT_ESPERA"));
     static thread_local bool dentro = false;
-    if (modo == 2 && !dentro && g_limite_fps.load() == 30 && vt::contexto_controles() == 2) {
+    if (modo == 2 && !dentro && trinta_antigo() && vt::contexto_controles() == 2) {
         const uint32_t ret = ctx->r[0];
         dentro = true;
         ctx->d[0] = d0;
@@ -629,7 +625,7 @@ void game_options_tick() {
             std::memcpy(&alvo, &bits, 4);
             // limite de 30 (atualizacao_gancho): o limitador do próprio jogo espera 1/30 s em todo quadro (1 ms antes, para a
             // espera do vblank acertar o prazo); o motor já usa esse alvo nas telas com modelos 3D
-            const bool trinta = g_limite_fps.load() == 30 && !getenv("VITART_SFXT_PULO"); // no pulo o alvo é o de 60
+            const bool trinta = trinta_antigo(); // no pulo de desenho (padrão) o alvo é o de 60
             // VITART_SFXT_ALVO_TESTE=<segundos> (teste): o quadro do modo 30 mais longo, como num aparelho que não segura 30
     static const float alvo_teste = getenv("VITART_SFXT_ALVO_TESTE") ? (float)std::atof(getenv("VITART_SFXT_ALVO_TESTE")) : 0.f;
     const float meu = trinta ? (alvo_teste > 0 ? alvo_teste : 1.0f / 30.0f - 0.001f) : g_limitador_original ? 1.0f / 60.0f : 1.0f / 60.0f - 0.002f;

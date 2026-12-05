@@ -9,6 +9,7 @@
 
 #include <android/native_window_jni.h>
 #include <jni.h>
+#include <chrono>
 #include <pthread.h>
 #include <unistd.h>
 
@@ -350,6 +351,41 @@ extern "C" JNIEXPORT jint JNICALL Java_com_luisxl_sfxt_GameActivity_nativeContex
 
 extern "C" JNIEXPORT void JNICALL Java_com_luisxl_sfxt_GameActivity_nativeTrophyTop(JNIEnv *, jclass, jfloat frac) {
     gvk::ovl::trophy_top(frac);
+}
+
+// Monitor de desempenho (GameActivity, por cima do jogo): [ligado (1/0), quadros na tela/s, pior intervalo (ms),
+// quadros do jogo/s]. No limite de 30 por pulo, a tela fica em 30 e o jogo em 60.
+namespace gvk::ovl { void fps_stats(float out[3]); }
+namespace gvk { void progresso_shaders(int out[3]); void resolucao(int out[5]); }
+namespace vt { uint32_t present_count(); }
+extern "C" JNIEXPORT jfloatArray JNICALL Java_com_luisxl_sfxt_GameActivity_nativeMonitor(JNIEnv *e, jclass) {
+    float v[4];
+    gvk::ovl::fps_stats(v);
+    static uint32_t q0 = 0;
+    static auto t0 = std::chrono::steady_clock::now();
+    static float jogo = 0;
+    const auto agora = std::chrono::steady_clock::now();
+    const double sec = std::chrono::duration<double>(agora - t0).count();
+    if (sec >= 0.5) {
+        const uint32_t q = vt::present_count();
+        jogo = q0 ? (float)((q - q0) / sec) : 0.f;
+        q0 = q, t0 = agora;
+    }
+    v[3] = jogo;
+    int r[5];
+    gvk::resolucao(r);
+    float t[9] = {v[0], v[1], v[2], v[3], (float)r[0], (float)r[1], (float)r[2], (float)r[3], (float)r[4]};
+    jfloatArray a = e->NewFloatArray(9);
+    if (a) e->SetFloatArrayRegion(a, 0, 9, t);
+    return a;
+}
+// Compilação de shaders antes do jogo: [feitos, total, compilando (1/0)]
+extern "C" JNIEXPORT jintArray JNICALL Java_com_luisxl_sfxt_GameActivity_nativeShaders(JNIEnv *e, jclass) {
+    int v[3];
+    gvk::progresso_shaders(v);
+    jintArray a = e->NewIntArray(3);
+    if (a) e->SetIntArrayRegion(a, 0, 3, v);
+    return a;
 }
 
 JF(nativeKey)(JNIEnv *, jclass, jint vk, jboolean down) {

@@ -134,16 +134,29 @@ bool trophy_frame(int32_t area_x, int32_t area_y, int32_t area_w, int32_t area_h
 
 void set_fps_counter(bool on) { g_fps_counter = on; }
 uint32_t measured_fps() { return g_fps_measured; }
+// para o monitor do Android (GameActivity, por jni.cpp): ligado, quadros/s e o pior intervalo (ms) da última janela
+static std::atomic<float> g_fps_f{0}, g_pior_ms{0};
+void fps_stats(float out[3]) { out[0] = g_fps_counter ? 1.f : 0.f, out[1] = g_fps_f, out[2] = g_pior_ms; }
 
 bool fps_frame(uint32_t screen_h, std::vector<uint32_t> &px, uint32_t &w, uint32_t &h) {
     using clk = std::chrono::steady_clock;
     static clk::time_point t0 = clk::now();
     static uint32_t frames = 0;
-    static double fps = 0;
+    static double fps = 0, pior = 0;
+    static clk::time_point ultimo = clk::now();
+    const clk::time_point agora = clk::now();
+    pior = std::max(pior, std::chrono::duration<double, std::milli>(agora - ultimo).count());
+    ultimo = agora;
     frames++;
-    const double el = std::chrono::duration<double>(clk::now() - t0).count();
-    if (el >= 0.5) fps = frames / el, frames = 0, t0 = clk::now(), g_fps_measured = (uint32_t)(fps + 0.5);
+    const double el = std::chrono::duration<double>(agora - t0).count();
+    if (el >= 0.5) {
+        fps = frames / el, frames = 0, t0 = agora, g_fps_measured = (uint32_t)(fps + 0.5);
+        g_fps_f = (float)fps, g_pior_ms = (float)pior, pior = 0;
+    }
     if (!g_fps_counter) return false;
+#ifdef __ANDROID__
+    return false; // no celular o monitor é desenhado pelo Java (GameActivity), por cima do jogo
+#endif
     char text[16];
     std::snprintf(text, sizeof text, "%d FPS", (int)(fps + 0.5));
     const uint32_t len = (uint32_t)std::strlen(text);

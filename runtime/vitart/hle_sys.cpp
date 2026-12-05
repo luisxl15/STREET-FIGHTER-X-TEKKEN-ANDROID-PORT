@@ -469,9 +469,15 @@ void display_set_fixed_step_addr(uint32_t a) { g_fixed_step_addr = a; }
 static std::atomic<bool> g_in_menu{false};
 void display_set_in_menu(bool on) { g_in_menu = on; }
 void display_set_fps_target(uint32_t fps) { g_fps_target = fps; }
-// Limite de FPS escolhido no menu (60 ou 30). Em 30, o jogo (games/<jogo>) roda a lógica duas vezes por quadro desenhado
-// e o limitador de quadros dele passa a esperar 1/30 s: 30 quadros na tela, 60 passos de jogo por segundo.
+// Limite de FPS escolhido no menu (60 ou 30). Em 30, o jogo continua a 60 e o renderizador pula a GPU e a tela nos
+// quadros ímpares (hle_gxm.cpp): 30 quadros na tela, 60 passos de jogo por segundo.
 std::atomic<int> g_limite_fps{60};
+// Em 30, o padrão é o pulo de desenho (hle_gxm.cpp): o jogo continua a 60 e só metade dos quadros vai à GPU e à tela.
+// VITART_30_ANTIGO=1 volta ao modo anterior (lógica repetida pelo jogo, limitador em 1/30).
+bool limite_30_por_pulo() {
+    static const bool antigo = getenv("VITART_30_ANTIGO") != nullptr;
+    return !antigo && g_limite_fps.load() == 30;
+}
 // Ritmo por prazo no laço principal do jogo (que chama esta função uma vez por quadro): o próximo quadro
 // sai 1/30 s (ou 1/60 s) depois do anterior. Esperar o próximo vblank da grade transformava um quadro de
 // 17 ms em 33 ms (60 -> 30/40 FPS em degrau); com prazo, um quadro atrasado não espera nada e o seguinte

@@ -20,7 +20,7 @@ void set_upscale(int modo, float nitidez);
 
 namespace vt {
 extern std::atomic<bool> g_pincel_on;
-extern std::atomic<int> g_limite_fps; // hle_sys.cpp: 30 = a lógica do jogo roda duas vezes por quadro desenhado // hle_gxm.cpp: sombreado de pincel dos personagens
+extern std::atomic<int> g_limite_fps; // hle_sys.cpp: 30 = o jogo a 60, metade dos quadros vai à tela // hle_gxm.cpp: sombreado de pincel dos personagens
 std::string aviso_painel(); // notice.cpp (Android)
 void texpack_set_enabled(bool on); // hle_gxm.cpp: pack de texturas HD (o cache de texturas é refeito)
 bool texpack_available();
@@ -42,11 +42,12 @@ bool g_texhd = true; // texturas HD do pack (texpack_vita3k/<jogo>), quando inst
 std::atomic<bool> g_contorno{false}; // contorno de tinta (cel shading) do jogo: games/<jogo> lê por contorno()
 bool g_espera_soltar = false; // botões que abriram/fecharam ainda apertados: o jogo não os vê
 
-const char *kModos[] = {"Bilinear", "Pixel", "FSR"};
+// 0 "desativada": a imagem só é esticada pelo hardware (filtro linear), sem passe extra; o mais leve
+const char *kModos[] = {"Desativada", "Pixel", "FSR"};
 
 // grava só a opção que mudou (a resolução "automática" não vira número fixo sem o jogador pedir)
 void salva(int item) {
-    static const char *ids[] = {"bilinear", "pixel", "fsr"};
+    static const char *ids[] = {"desativada", "pixel", "fsr"};
     if (item == kResolucao) ini_set("resolucao", std::to_string(gvk::render_scale()));
     if (item == kAmpliacao) ini_set("ampliacao", ids[gvk::vkb::upscale_mode()]);
     if (item == kNitidez) ini_set("nitidez", std::to_string((int)(gvk::vkb::upscale_sharpness() * 100 + 0.5f)));
@@ -205,7 +206,7 @@ Painel painel() {
     p.valores = {b, kModos[gvk::vkb::upscale_mode()], std::to_string((int)(gvk::vkb::upscale_sharpness() * 100 + 0.5f)) + "%",
                  gvk::proporcao_nome(gvk::proporcao()), pbr::desfoque() ? "Ligado" : "Desligado", g_pincel_on ? "Ligado" : "Desligado", !texpack_available() ? "Sem pack" : g_texhd ? "Ligadas" : "Desligadas", g_limite_fps == 30 ? "30" : "60", g_fps ? "Ligado" : "Desligado", g_contorno ? "Ligado" : "Desligado", ""};
     p.dicas = {"Quantas vezes a resolução do Vita o jogo é desenhado. Mais alto = mais nítido e mais pesado.",
-               "Como a imagem chega ao tamanho da tela. FSR: bordas nítidas e nitidez. Pixel: sem filtro.",
+               "Desativada: sem processamento, a mais leve (celulares fracos). Pixel: sem filtro. FSR: bordas nítidas, mais pesada.",
                "Força do realce do FSR (só vale com a ampliação FSR e a tela maior que a resolução interna).",
                "Original (a do Vita); nativas (tela do aparelho, 18:9 a 21:9): a luta desenhada mais larga; 4:3, Esticada ou Preencher.",
                "Profundidade de campo como na versão de PS3: o cenário ao fundo desfocado, os lutadores nítidos.",

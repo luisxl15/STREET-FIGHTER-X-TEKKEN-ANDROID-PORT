@@ -78,6 +78,7 @@ struct Context {
     uint32_t back_depth_func = 7, back_depth_write = 1; // valem com two_sided ligado
     gvk::Stencil stencil_front, stencil_back; // estado de stencil por face (frente/verso)
     bool in_scene = false;
+    bool pular = false; // cena de um quadro pulado (limite de 30 por pulo): os desenhos dela não vão à GPU
     Scene scene;
 };
 
@@ -126,6 +127,34 @@ static void report_frame() {
 static uint32_t g_dump_frame = 0;
 static std::string g_dump_dir;
 static std::atomic<uint32_t> g_submitted{ 0 };
+static thread_local bool g_dq_pular = false; // a thread de exibição entrega agora um quadro pulado (limite de 30 por pulo)
+// Limite de 30 FPS por pulo (limite_30_por_pulo, hle_sys.cpp): a lógica do jogo e as listas de desenho continuam a 60
+// por segundo (velocidade certa), mas nos quadros ímpares as cenas não vão à GPU e o quadro não é apresentado: 30 na
+// tela, metade do trabalho da GPU e do vk_draw. Só pula a cena de um alvo que o jogo abriu nos 3 quadros anteriores
+// (alvo novo, como uma textura feita uma vez no carregamento, é desenhado) e que foi desenhado de verdade nos 4
+// anteriores (um alvo que só aparece em quadros ímpares ainda é atualizado de vez em quando).
+bool limite_30_por_pulo(); // hle_sys.cpp
+static std::mutex g_pulo_m;
+static std::unordered_map<uint32_t, uint32_t> g_alvo_visto, g_alvo_feito; // alvo -> último quadro aberto / desenhado
+static std::atomic<uint32_t> g_cenas_puladas{0}, g_cenas_feitas{0};
+static bool quadro_pulado(uint32_t f) { return (f & 1) && limite_30_por_pulo(); }
+static bool pulo_decide(uint32_t alvo) {
+    if (!alvo) return false;
+    const uint32_t f = g_submitted.load() + 1; // o quadro que o jogo está montando
+    const bool pq = quadro_pulado(f);
+    const std::lock_guard<std::mutex> l(g_pulo_m);
+    bool pular = false;
+    if (pq) {
+        auto v = g_alvo_visto.find(alvo), d = g_alvo_feito.find(alvo);
+        pular = v != g_alvo_visto.end() && f - v->second <= 3 && d != g_alvo_feito.end() && f - d->second <= 4;
+    }
+    g_alvo_visto[alvo] = f;
+    if (!pular) g_alvo_feito[alvo] = f;
+    if (g_alvo_visto.size() > 4096) g_alvo_visto.clear(), g_alvo_feito.clear(); // alvos de vida curta não acumulam
+    (pular ? g_cenas_puladas : g_cenas_feitas)++;
+    return pular;
+}
+
 static std::map<std::string, uint32_t> g_dump_textures; // descritor de 16 bytes -> desenhos
 static std::mutex g_dump_mutex;
 static FILE *g_draws_json = nullptr, *g_draws_bin = nullptr;
@@ -306,6 +335,9 @@ struct TexEntry {
     bool cube = false;        // px traz as 6 faces de uma textura cúbica
     uint8_t calma = 0;        // vezes seguidas que a conferência completa achou o mesmo conteúdo
     uint8_t trocas = 0;       // vezes que o conteúdo mudou no mesmo endereço (o vídeo muda a cada quadro)
+    // cópia dos bytes da textura que muda no lugar (o atlas de letras do texto, que o jogo preenche letra por letra
+    // conforme usa): comparada inteira a cada quadro, a letra nova aparece no mesmo quadro em que é desenhada
+    std::vector<uint8_t> copia;
 };
 // Chave (a do pack, com a paleta) do atlas da fonte da interface: "godofwareurope", 256x256, a única fonte dos
 // dois jogos (o mesmo atlas em todos os WADs, conferido com tools/texpack_match.py).
@@ -1569,6 +1601,7 @@ static void pincel(gvk::Draw &d, uint32_t fprog, std::vector<uint8_t> &copia) {
 static const bool g_dbg_zalways = getenv("VITART_DBG_ZALWAYS") != nullptr;
 static void vk_draw_impl(Context &c, uint32_t prim, uint32_t itype, uint32_t idata, uint32_t icount);
 static void vk_draw(Context &c, uint32_t prim, uint32_t itype, uint32_t idata, uint32_t icount) {
+    if (c.pular && c.in_scene) return;
     const uint64_t t0 = now_ns();
     vk_draw_impl(c, prim, itype, idata, icount);
     g_t_draw += now_ns() - t0;
@@ -1862,7 +1895,20 @@ static void vk_draw_impl(Context &c, uint32_t prim, uint32_t itype, uint32_t ida
                 // a textura que não muda (4 conferências completas iguais seguidas, quase todas as de uma fase) é
                 // conferida inteira a cada 64 quadros: as amostras de todo quadro ainda pegam uma troca (q != qhash)
                 const uint32_t passo = e.calma >= 4 ? 63 : 15;
-                const bool full = !e.px || q != e.qhash || ((frame + (info.data >> 8)) & passo) == 0;
+                bool full = !e.px || q != e.qhash || ((frame + (info.data >> 8)) & passo) == 0;
+                // Textura que muda no lugar (já trocou, ou é um atlas de 8 bits de 64 KB a 4 MB, como o das letras): as
+                // amostras não pegam uma letra nova (64 trechos num atlas de 1 MB) e a conferência completa vinha só a
+                // cada 16-64 quadros: o texto ia se formando aos poucos. Aqui, comparação com a cópia em todo quadro
+                // (memcmp de 1 MB ~ 0,05 ms; o hash completo só quando muda).
+                if (n && n <= (4u << 20) && e.px && !cubo && (e.trocas >= 1 || (info.base == 0x00000000u && n >= 65536))) {
+                    const uint8_t *g = ptr<uint8_t>(info.data);
+                    if (e.copia.size() != n || std::memcmp(e.copia.data(), g, n) != 0) {
+                        if (e.copia.size() == n) full = true; // mudou de verdade (a 1ª cópia só começa a vigiar)
+                        e.copia.assign(g, g + n);
+                    }
+                } else if (!e.copia.empty()) {
+                    std::vector<uint8_t>().swap(e.copia);
+                }
                 uint64_t h = e.hash;
                 if (full) {
                     h = content_hash(reinterpret_cast<const uint8_t *>(w.data()), 16, 1469598103934665603ull);
@@ -2125,6 +2171,25 @@ static void hitch_tick() {
 
 void gxm_present(uint32_t fb) {
     if (g_vk != 1) return;
+    if (g_dq_pular) { // quadro pulado: nada foi à GPU, a tela fica com o anterior
+        game_options_tick();
+        return;
+    }
+    if (limite_30_por_pulo()) { // a cada 10 s: o ritmo do jogo (60 = velocidade certa) e o da tela
+        using clk = std::chrono::steady_clock;
+        static clk::time_point t0 = clk::now();
+        static uint32_t q0 = 0, n = 0, p0 = 0, f0 = 0;
+        n++;
+        const auto agora = clk::now();
+        if (agora - t0 >= std::chrono::seconds(10)) {
+            const double sec = std::chrono::duration<double>(agora - t0).count();
+            const uint32_t pu = g_cenas_puladas.load(), fe = g_cenas_feitas.load();
+            const uint32_t dp = pu - p0, df = fe - f0;
+            logf("vitart: 30 por pulo: %.1f quadros do jogo/s, %.1f na tela/s, %u cenas puladas e %u desenhadas (%.0f%%)",
+                 (present_count() - q0) / sec, n / sec, dp, df, dp + df ? 100.0 * dp / (dp + df) : 0.0);
+            t0 = agora, q0 = present_count(), n = 0, p0 = pu, f0 = fe;
+        }
+    }
     hitch_tick();
     { // widescreen nativo: a largura que a proporção escolhida pede agora (só na luta); troca entre quadros
         const float w = gvk::widen_desejado(vt::contexto_controles() == 2);
@@ -2295,6 +2360,7 @@ void gxm_present(uint32_t fb) {
 // =============================================================== inicialização
 struct DisplayEntry {
     std::vector<uint8_t> data;
+    bool pular = false; // quadro pulado (limite de 30 por pulo): o callback roda, a apresentação não
 };
 static uint32_t g_display_cb = 0, g_display_data_size = 0, g_display_max_pending = 2;
 static std::mutex g_dq_mutex;
@@ -2310,10 +2376,12 @@ static void display_thread(Thread *t) {
             g_dq_cv.wait(lock, [] { return !g_dq.empty(); });
             e = std::move(g_dq.front());
         }
+        g_dq_pular = e.pular;
         if (g_display_cb) {
             std::memcpy(ptr<uint8_t>(g_dq_buffer), e.data.data(), e.data.size());
             call_guest(&t->ctx, g_display_cb, { g_dq_buffer });
         }
+        g_dq_pular = false;
         {
             const std::lock_guard<std::mutex> lock(g_dq_mutex);
             g_dq.pop_front();
@@ -2759,6 +2827,8 @@ VT_HLE(sceGxmBeginScene) {
     if (!c) return ret(ctx, GXM_ERROR_INVALID_POINTER);
     c->in_scene = true;
     c->scene = Scene{ arg(ctx, 2), arg(ctx, 6), arg(ctx, 7), {} };
+    c->pular = pulo_decide(arg(ctx, 6) ? arg(ctx, 6) : arg(ctx, 7));
+    if (c->pular) return ret(ctx, SCE_OK);
     if (vk_on() && arg(ctx, 6)) {
         bool load;
         {
@@ -2804,6 +2874,7 @@ VT_HLE(sceGxmDisplayQueueAddEntry) {
         logf("vitart: F9: capturando o quadro %u em %s", g_dump_frame, g_dump_dir.c_str());
     }
     DisplayEntry e;
+    e.pular = quadro_pulado(g_submitted.load());
     if (arg(ctx, 2) && g_display_data_size)
         e.data.assign(ptr<uint8_t>(arg(ctx, 2)), ptr<uint8_t>(arg(ctx, 2)) + g_display_data_size);
     std::unique_lock<std::mutex> lock(g_dq_mutex);

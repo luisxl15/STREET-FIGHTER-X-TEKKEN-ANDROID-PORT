@@ -13,7 +13,9 @@ for modo in ${MODOS:-60 30}; do
   VITART_FPS_LIMITE=$modo VITART_VULKAN=1 VITART_SPV_DIR=spv VITART_VK_DUMP=$modo VITART_INPUT="$IN" VITART_INPUT_SEL="$SEL" \
     VITART_INPUT_SEL_QUADROS=1 LINHAS=0 bash scripts/teste-pc.sh vel$modo 230 >/dev/null
   luta=$(grep -oE "contexto luta \(quadro [0-9]+\)" build/pc/vel$modo.log | head -1 | grep -oE "[0-9]+")
-  echo "modo $modo: luta no quadro ${luta:-?}; $(grep -E '30 FPS:' build/pc/vel$modo.log | tail -2 | tr '\n' ' ')"
+  # no 30 por pulo (padrão) o índice da luta conta quadros do jogo (60/s) e as capturas, quadros na tela (30/s)
+  [ "$modo" = 30 ] && [ -z "${VITART_30_ANTIGO:-}" ] && [ -n "$luta" ] && luta=$(( luta / 2 ))
+  echo "modo $modo: luta no quadro ${luta:-?}; $(grep -E '30 FPS:|30 por pulo:' build/pc/vel$modo.log | tail -2 | tr '\n' ' ')"
   python - "$HERE/build/pc/rt" "$HERE/build/pc/capturas/vel$modo.png" "${luta:-0}" "$modo" <<'EOF'
 import glob, os, sys
 from PIL import Image, ImageDraw

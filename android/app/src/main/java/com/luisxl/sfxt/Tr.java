@@ -207,6 +207,12 @@ final class Tr {
         p(": a tela usa o driver do aparelho (o Turnip deixa a tela preta nesta GPU)", ": the screen uses the device driver (Turnip gives a black screen on this GPU)", ": la pantalla usa el driver del dispositivo (Turnip deja la pantalla negra en esta GPU)", " : l'écran utilise le pilote de l'appareil (Turnip donne un écran noir sur ce GPU)", ": der Bildschirm nutzt den Gerätetreiber (Turnip zeigt auf dieser GPU ein schwarzes Bild)", ": lo schermo usa il driver del dispositivo (Turnip dà schermo nero su questa GPU)");
         p("Voltar ao lançador", "Back to launcher", "Volver al lanzador", "Retour au lanceur", "Zurück zum Launcher", "Torna al launcher");
         p("Desfazer", "Undo", "Deshacer", "Annuler", "Rückgängig", "Annulla");
+        p("Layout   ", "Layout   ", "Disposición   ", "Disposition   ", "Layout   ", "Layout   ");
+        p("Padrão", "Default", "Predeterminado", "Par défaut", "Standard", "Predefinito");
+        p("Arcade (8 botões)", "Arcade (8 buttons)", "Arcade (8 botones)", "Arcade (8 boutons)", "Arcade (8 Tasten)", "Arcade (8 pulsanti)");
+        p("Arcade (6 botões)", "Arcade (6 buttons)", "Arcade (6 botones)", "Arcade (6 boutons)", "Arcade (6 Tasten)", "Arcade (6 pulsanti)");
+        p("Personalizado", "Custom", "Personalizado", "Personnalisé", "Eigenes", "Personalizzato");
+        p("Arraste os botões para mudar de lugar", "Drag the buttons to move them", "Arrastra los botones para moverlos", "Faites glisser les boutons pour les déplacer", "Tasten ziehen, um sie zu verschieben", "Trascina i pulsanti per spostarli");
         p("Continuar", "Resume", "Continuar", "Reprendre", "Fortsetzen", "Riprendi");
         p("Opacidade   ", "Opacity   ", "Opacidad   ", "Opacité   ", "Deckkraft   ", "Opacità   ");
         p("Tamanho   ", "Size   ", "Tamaño   ", "Taille   ", "Größe   ", "Dimensione   ");
@@ -365,6 +371,14 @@ final class Tr {
         p("Apagar", "Delete", "Borrar", "Supprimer", "Löschen", "Elimina");
         p("Toque de novo", "Tap again", "Toca otra vez", "Touchez encore", "Erneut tippen", "Tocca di nuovo");
         p("Aviso", "Notice", "Aviso", "Avertissement", "Hinweis", "Avviso");
+        p("JOGO", "GAME", "JUEGO", "JEU", "SPIEL", "GIOCO");
+        p("FREQ.", "FREQ.", "FREC.", "FRÉQ.", "TAKT", "FREQ.");
+        p("Morno", "Warm", "Templado", "Tiède", "Warm", "Tiepido");
+        p("Quente", "Hot", "Caliente", "Chaud", "Heiß", "Caldo");
+        p("Muito quente", "Very hot", "Muy caliente", "Très chaud", "Sehr heiß", "Molto caldo");
+        p("PREPARANDO O JOGO", "PREPARING THE GAME", "PREPARANDO EL JUEGO", "PRÉPARATION DU JEU", "SPIEL WIRD VORBEREITET", "PREPARAZIONE DEL GIOCO");
+        p("Compilando shaders", "Compiling shaders", "Compilando shaders", "Compilation des shaders", "Shader werden kompiliert", "Compilazione degli shader");
+        p("Só na primeira vez (ou ao trocar de driver).", "Only the first time (or after changing the driver).", "Solo la primera vez (o al cambiar de driver).", "Seulement la première fois (ou après un changement de pilote).", "Nur beim ersten Mal (oder nach einem Treiberwechsel).", "Solo la prima volta (o dopo aver cambiato driver).");
         p("Alguns mods não funcionam em roupa alternativa ou com substituição do personagem principal, isso não é um problema do port, é uma limitação do jogo. Por favor, em caso de crash, mude o modo em que o mod é carregado.",
                 "Some mods don't work on the alternate costume or when replacing the main character. This isn't a problem with the port, it's a limitation of the game. If the game crashes, please change the mode the mod is loaded in.",
                 "Algunos mods no funcionan con el traje alternativo o al sustituir al personaje principal. No es un problema del port, es una limitación del juego. Si el juego se cierra, cambia el modo en que se carga el mod.",

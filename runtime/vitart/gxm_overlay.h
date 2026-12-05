@@ -26,6 +26,7 @@ bool trophy_frame(int32_t area_x, int32_t area_y, int32_t area_w, int32_t area_h
 // "NN FPS" em BGRA para uma tela de altura screen_h.
 void set_fps_counter(bool on);
 uint32_t measured_fps();
+void fps_stats(float out[3]); // ligado (1/0), quadros/s, pior intervalo em ms (monitor do Android)
 bool fps_frame(uint32_t screen_h, std::vector<uint32_t> &px, uint32_t &w, uint32_t &h);
 
 // Barra de vida de um inimigo num alvo de im_w x im_h (RGBA na memória); false se cai fora da imagem.

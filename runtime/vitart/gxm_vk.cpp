@@ -56,6 +56,7 @@ std::string ini_str(const char *key, const char *def);
 }
 
 namespace gvk::vkb {
+bool vertex_format_ok(uint32_t fmt, uint32_t comps); // mais abaixo (fora do namespace anônimo)
 namespace {
 
 std::string g_err;
@@ -106,6 +107,8 @@ VkFormat kDepth = VK_FORMAT_D32_SFLOAT_S8_UINT;
 constexpr VkImageAspectFlags kDepthAspects = VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT;
 
 Stats g_stats;
+// a imagem do jogo na última apresentação (largura, altura) e o tamanho em que ela foi para a tela: monitor do Android
+std::atomic<uint32_t> g_res_mostrada[4]{};
 // Resolução interna: os alvos do jogo são renderizados em escala x (VITART_VK_SCALE, padrão 2).
 // Viewport, scissor e o deslocamento de meio pixel escalam junto; texturas lidas de alvos usam
 // coordenadas normalizadas e não mudam.
@@ -1229,94 +1232,139 @@ static std::vector<uint8_t> le_arquivo(const char *nome) {
     }
     return b;
 }
-// lê os dois arquivos aqui (na inicialização) e cria os pipelines numa thread à parte
-void comeca() {
-    std::unordered_map<uint64_t, std::vector<uint32_t>> spv;
+// Lista de pipelines: os registros de shaders (h -> SPIR-V) e de pipelines (estado do desenho) de um par de arquivos.
+// semente = a lista que vem no APK (feita em outros aparelhos): um pipeline com formato de vértice que esta GPU não
+// tem fica de fora (criá-lo daria erro ou derrubaria o driver).
+static void ler_lista(const char *arq_s, const char *arq_p, bool semente, std::unordered_map<uint64_t, std::vector<uint32_t>> &spv,
+                      std::vector<Rec> &recs) {
     {
-        const std::vector<uint8_t> b = le_arquivo(kShaders);
+        const std::vector<uint8_t> b = le_arquivo(arq_s);
         size_t i = 0;
         while (i + 16 <= b.size()) {
             uint32_t mg, n;
             uint64_t h;
             std::memcpy(&mg, &b[i], 4), std::memcpy(&h, &b[i + 4], 8), std::memcpy(&n, &b[i + 12], 4);
             if (mg != kMagicS || n % 4 || i + 16 + n > b.size()) break; // gravação cortada: o resto não vale
-            std::vector<uint32_t> w(n / 4);
-            std::memcpy(w.data(), &b[i + 16], n);
-            spv[h] = std::move(w);
-            g_shaders_gravados.insert(h);
+            if (!spv.count(h)) {
+                std::vector<uint32_t> w(n / 4);
+                std::memcpy(w.data(), &b[i + 16], n);
+                spv[h] = std::move(w);
+            }
+            if (!semente) g_shaders_gravados.insert(h);
             i += 16 + n;
         }
     }
-    std::vector<Rec> recs;
-    {
-        const std::vector<uint8_t> b = le_arquivo(kPipes);
-        const size_t nw = b.size() / 4;
-        std::vector<uint32_t> w(nw);
-        if (nw) std::memcpy(w.data(), b.data(), nw * 4);
-        size_t i = 0;
-        while (i + 2 <= nw && w[i] == kMagicP) {
-            const size_t n = w[i + 1], fim = i + 2 + n;
-            if (n < 16 || fim > nw) break;
-            size_t j = i + 2;
-            auto rd = [&]() { return j < fim ? w[j++] : 0u; };
-            Rec r;
-            r.vh = rd(), r.vh |= (uint64_t)rd() << 32;
-            r.fh = rd(), r.fh |= (uint64_t)rd() << 32;
-            Draw &d = r.d;
-            d.topology = rd(), d.attr_count = rd();
-            const uint32_t ns = rd();
-            if (ns > 16) break;
-            for (uint32_t k = 0; k < ns; k++) d.raw_streams.push_back(VertexStream{nullptr, rd(), 0});
-            const uint32_t na = rd();
-            if (na > 32) break;
-            for (uint32_t k = 0; k < na; k++) {
-                VertexAttr a;
-                a.location = rd(), a.stream = rd(), a.offset = rd(), a.fmt = rd(), a.comps = rd();
-                d.raw_attrs.push_back(a);
-            }
-            d.has_blend = rd() != 0, d.blend = rd(), d.depth_func = rd(), d.depth_write = rd() != 0, d.cull = rd();
-            d.face = (uint8_t)rd(), d.stencil = rd() != 0;
-            const uint32_t fr = rd(), bk = rd();
-            d.front.func = (uint8_t)fr, d.front.fail = (uint8_t)(fr >> 8), d.front.zfail = (uint8_t)(fr >> 16), d.front.zpass = (uint8_t)(fr >> 24);
-            d.back.func = (uint8_t)bk, d.back.fail = (uint8_t)(bk >> 8), d.back.zfail = (uint8_t)(bk >> 16), d.back.zpass = (uint8_t)(bk >> 24);
-            if (j != fim) break; // formato diferente do esperado: para aqui
-            r.key = chave_pipeline(d, r.vh, r.fh);
-            if (g_gravados.insert(r.key).second && spv.count(r.vh) && spv.count(r.fh)) recs.push_back(std::move(r));
-            i = fim;
+    const std::vector<uint8_t> b = le_arquivo(arq_p);
+    const size_t nw = b.size() / 4;
+    std::vector<uint32_t> w(nw);
+    if (nw) std::memcpy(w.data(), b.data(), nw * 4);
+    size_t i = 0;
+    while (i + 2 <= nw && w[i] == kMagicP) {
+        const size_t n = w[i + 1], fim = i + 2 + n;
+        if (n < 16 || fim > nw) break;
+        size_t j = i + 2;
+        auto rd = [&]() { return j < fim ? w[j++] : 0u; };
+        Rec r;
+        r.vh = rd(), r.vh |= (uint64_t)rd() << 32;
+        r.fh = rd(), r.fh |= (uint64_t)rd() << 32;
+        Draw &d = r.d;
+        d.topology = rd(), d.attr_count = rd();
+        const uint32_t ns = rd();
+        if (ns > 16) break;
+        for (uint32_t k = 0; k < ns; k++) d.raw_streams.push_back(VertexStream{nullptr, rd(), 0});
+        const uint32_t na = rd();
+        if (na > 32) break;
+        bool formatos_ok = true;
+        for (uint32_t k = 0; k < na; k++) {
+            VertexAttr a;
+            a.location = rd(), a.stream = rd(), a.offset = rd(), a.fmt = rd(), a.comps = rd();
+            if (semente && (a.fmt >= 10 || a.comps < 1 || a.comps > 4 || a.stream >= ns || !vertex_format_ok(a.fmt, a.comps))) formatos_ok = false;
+            d.raw_attrs.push_back(a);
         }
+        d.has_blend = rd() != 0, d.blend = rd(), d.depth_func = rd(), d.depth_write = rd() != 0, d.cull = rd();
+        d.face = (uint8_t)rd(), d.stencil = rd() != 0;
+        const uint32_t fr = rd(), bk = rd();
+        d.front.func = (uint8_t)fr, d.front.fail = (uint8_t)(fr >> 8), d.front.zfail = (uint8_t)(fr >> 16), d.front.zpass = (uint8_t)(fr >> 24);
+        d.back.func = (uint8_t)bk, d.back.fail = (uint8_t)(bk >> 8), d.back.zfail = (uint8_t)(bk >> 16), d.back.zpass = (uint8_t)(bk >> 24);
+        if (j != fim) break; // formato diferente do esperado: para aqui
+        r.key = chave_pipeline(d, r.vh, r.fh);
+        // a semente não entra em g_gravados: um pipeline dela que o jogo usar de verdade vai para o arquivo local
+        static std::set<PipeKey> vistos;
+        if (formatos_ok && vistos.insert(r.key).second && spv.count(r.vh) && spv.count(r.fh)) {
+            if (!semente) g_gravados.insert(r.key);
+            recs.push_back(std::move(r));
+        } else if (!semente) {
+            g_gravados.insert(r.key);
+        }
+        i = fim;
     }
+}
+// Progresso da compilação de antes do jogo (a tela de "Compilando shaders" do Android lê por jni.cpp).
+std::atomic<int> g_comp_total{0}, g_comp_feitos{0};
+std::atomic<bool> g_comp_ativo{false};
+// Lê as listas (a deste aparelho e a semente do APK) e cria todos os pipelines ANTES de o jogo desenhar o primeiro
+// quadro, em até 3 threads com o cache do driver: na primeira vez cada um compila (o progresso aparece na tela); nas
+// seguintes o driver devolve do vk_pipeline_cache.bin em milissegundos. O cache do driver é gravado logo depois.
+void comeca() {
+    std::unordered_map<uint64_t, std::vector<uint32_t>> spv;
+    std::vector<Rec> recs;
+    ler_lista(kShaders, kPipes, false, spv, recs);
+    const size_t locais = recs.size();
+    ler_lista("vk_semente_shaders.bin", "vk_semente_pipelines.bin", true, spv, recs);
     if (recs.empty()) return;
-    vt::logf("vitart: pipelines conhecidos: %zu a criar em segundo plano", recs.size());
-    g_th = std::thread([recs = std::move(recs), spv = std::move(spv)]() mutable {
-        const uint64_t t0 = now_ns();
-        std::unordered_map<uint64_t, VkShaderModule> mods;
-        auto mod = [&](uint64_t h) {
-            auto it = mods.find(h);
-            if (it != mods.end()) return it->second;
-            const std::vector<uint32_t> &c = spv[h];
-            VkShaderModuleCreateInfo ci{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
-            ci.codeSize = c.size() * 4;
-            ci.pCode = c.data();
-            VkShaderModule m = VK_NULL_HANDLE;
-            if (vkCreateShaderModule(g_dev, &ci, nullptr, &m) != VK_SUCCESS) m = VK_NULL_HANDLE;
-            return mods[h] = m;
-        };
-        size_t feitos = 0;
-        for (const Rec &r : recs) {
-            if (g_parar) break;
-            const VkShaderModule vs = mod(r.vh), fs = mod(r.fh);
-            if (!vs || !fs) continue;
-            if (VkPipeline p = criar_pipeline(r.d, vs, fs)) {
-                std::lock_guard<std::mutex> lk(g_m);
-                g_prontos.push_back({r.key, p});
-                g_tem = true;
-                feitos++;
+    vt::logf("vitart: pipelines conhecidos: %zu deste aparelho + %zu da lista do APK, criando antes do jogo", locais,
+             recs.size() - locais);
+    g_comp_total = (int)recs.size(), g_comp_feitos = 0, g_comp_ativo = true;
+    const uint64_t t0 = now_ns();
+    // módulos de shader criados aqui, antes das threads (a criação de pipeline pode ser em paralelo)
+    std::unordered_map<uint64_t, VkShaderModule> mods;
+    for (const Rec &r : recs)
+        for (uint64_t h : {r.vh, r.fh})
+            if (!mods.count(h)) {
+                const std::vector<uint32_t> &c = spv[h];
+                VkShaderModuleCreateInfo ci{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
+                ci.codeSize = c.size() * 4;
+                ci.pCode = c.data();
+                VkShaderModule m = VK_NULL_HANDLE;
+                if (vkCreateShaderModule(g_dev, &ci, nullptr, &m) != VK_SUCCESS) m = VK_NULL_HANDLE;
+                mods[h] = m;
             }
-        }
-        for (auto &[h, m] : mods)
-            if (m) vkDestroyShaderModule(g_dev, m, nullptr); // o pipeline não precisa mais deles
-        vt::logf("vitart: pipelines conhecidos: %zu de %zu criados em %.0f ms", feitos, recs.size(), (now_ns() - t0) / 1e6);
-    });
+    std::atomic<size_t> prox{0};
+    std::atomic<size_t> feitos{0};
+    // teste da tela de "Compilando shaders" em aparelho rápido (o Adreno 830 cria 187 em ~0,4 s, abaixo dos 350 ms
+    // em que a tela aparece): VITART_VK_COMPILAR_LENTO=ms espera esse tanto a mais por pipeline
+    const char *lento_e = getenv("VITART_VK_COMPILAR_LENTO");
+    const int lento = lento_e ? std::max(0, std::min(200, std::atoi(lento_e))) : 0;
+    const unsigned hw = std::thread::hardware_concurrency();
+    const unsigned nt = std::max(1u, std::min(3u, hw > 2 ? hw - 2 : 1u));
+    std::vector<std::thread> ths;
+    for (unsigned k = 0; k < nt; k++)
+        ths.emplace_back([&] {
+            for (;;) {
+                const size_t i = prox++;
+                if (i >= recs.size() || g_parar) break;
+                const Rec &r = recs[i];
+                const VkShaderModule vs = mods[r.vh], fs = mods[r.fh];
+                if (vs && fs)
+                    if (VkPipeline p = criar_pipeline(r.d, vs, fs)) {
+                        std::lock_guard<std::mutex> lk(g_m);
+                        g_prontos.push_back({r.key, p});
+                        g_tem = true;
+                        feitos++;
+                    }
+                g_comp_feitos++;
+                if (lento) std::this_thread::sleep_for(std::chrono::milliseconds(lento));
+            }
+        });
+    for (std::thread &t : ths) t.join();
+    for (auto &[h, m] : mods)
+        if (m) vkDestroyShaderModule(g_dev, m, nullptr); // o pipeline não precisa mais deles
+    recebe();
+    g_pcache_dirty = true;
+    save_pcache();
+    g_comp_ativo = false;
+    vt::logf("vitart: pipelines conhecidos: %zu de %zu criados em %.0f ms (%u threads), antes do primeiro quadro", feitos.load(),
+             recs.size(), (now_ns() - t0) / 1e6, nt);
 }
 void para() {
     g_parar = true;
@@ -2186,7 +2234,7 @@ void set_video_frame(const uint8_t *rgba, uint32_t w, uint32_t h) { g_vid_px = r
 void set_post_bypass(bool on);
 
 // ------------------------------------------------------------------ ampliação na apresentação (opções gráficas)
-// vitart_options.ini: ampliacao=fsr|bilinear|pixel (padrão fsr), nitidez=0..100 (padrão 50). "fsr" = ampliação
+// vitart_options.ini: ampliacao=fsr|desativada|pixel (padrão fsr; "bilinear", o nome antigo, = desativada), nitidez=0..100 (padrão 50). "fsr" = ampliação
 // adaptativa às bordas + nitidez por contraste (post/up_*.comp), em compute, do alvo do jogo direto para o tamanho
 // do retângulo na tela; só quando os tamanhos diferem.
 namespace up {
@@ -2203,7 +2251,7 @@ Image g_a, g_b;
 struct Push {
     float in_w, in_h, out_w, out_h, nitidez;
 };
-int modo_de(const std::string &m) { return m == "bilinear" ? kBilinear : m == "pixel" ? kPixel : kFsr; }
+int modo_de(const std::string &m) { return m == "bilinear" || m == "desativada" ? kBilinear : m == "pixel" ? kPixel : kFsr; }
 void ler_opcoes() {
     if (g_modo >= 0) return;
     g_modo = modo_de(vt::ini_str("ampliacao", "fsr"));
@@ -2434,6 +2482,7 @@ bool present(uint32_t addr) {
     float corte[4];
     area_de_apresentacao(g_swap_extent.width, g_swap_extent.height, src.w, src.h, ar, corte);
     const int32_t dx = ar[0], dy = ar[1], dw = ar[2], dh = ar[3];
+    g_res_mostrada[0] = src.w, g_res_mostrada[1] = src.h, g_res_mostrada[2] = dw, g_res_mostrada[3] = dh;
     VkImageBlit b{};
     b.srcSubresource = b.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
     auto recorte = [&](uint32_t w, uint32_t h) {
@@ -2750,7 +2799,10 @@ bool init(bool validation, bool window) {
     {
         // Cache de pipelines em disco: sem ele cada pipeline compila de novo a cada sessão (engasgos).
         std::vector<char> data;
-        if (FILE *f = std::fopen(kPcacheFile, "rb")) {
+        // VITART_VK_SEM_CACHE=1 (teste): começa sem o cache do driver, como na primeira abertura depois de instalar
+        static const bool sem_cache = getenv("VITART_VK_SEM_CACHE") && *getenv("VITART_VK_SEM_CACHE") == '1';
+        if (sem_cache) vt::logf("vitart: VITART_VK_SEM_CACHE=1: o cache de pipelines do driver é ignorado e regravado");
+        if (FILE *f = sem_cache ? nullptr : std::fopen(kPcacheFile, "rb")) {
             std::fseek(f, 0, SEEK_END);
             data.resize((size_t)std::max(0L, std::ftell(f)));
             std::fseek(f, 0, SEEK_SET);
@@ -3827,4 +3879,14 @@ void shutdown() {
 
 namespace gvk {
 bool pbr_supported() { return vkb::g_pbr_ok; }
+// tela de "Compilando shaders" do Android (jni.cpp): feitos, total e se ainda está compilando
+// monitor do Android: resolução interna (a imagem do jogo), a área dela na tela e o modo de ampliação (0 bilinear,
+// 1 pixel, 2 FSR)
+void resolucao(int out[5]) {
+    for (int i = 0; i < 4; i++) out[i] = (int)vkb::g_res_mostrada[i].load();
+    out[4] = vkb::up::g_modo;
+}
+void progresso_shaders(int out[3]) {
+    out[0] = vkb::pre::g_comp_feitos, out[1] = vkb::pre::g_comp_total, out[2] = vkb::pre::g_comp_ativo ? 1 : 0;
+}
 } // namespace gvk
