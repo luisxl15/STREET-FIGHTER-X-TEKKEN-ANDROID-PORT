@@ -155,7 +155,7 @@ final class DriverCatalog {
                     "Mali G31-G78, G310-G720", mali(MALI_SX2), doNome("^malisx2-([\\d.]+)-")),
             new Fonte("panvk", Secao.MALI, "PanVK kbase", "faux123/panvk-faux123-driver-rg556", "^panvk_faux123_v[\\d.]+\\.adpkg\\.zip$",
                     false, true, "Mali G57/G68/G77/G78, G310-G710", mali(PANVK_KBASE), doNome("_v([\\d.]+)\\.adpkg")),
-            new Fonte("panvk-g57", Secao.MALI, "PanVK G57", "HaziqDanish211/ZyqDriversMali", "^mali-panvk-g57-.*\\.adpkg\\.zip$",
+            new Fonte("panvk-g57", Secao.MALI, "PanVK G57", "HaziqDanish211/ZyqDriversMali", "^(mali-panvk|zyqdriversmali)-g57-.*\\.adpkg\\.zip$",
                     false, true, "Mali-G57", mali(nums(57)), DA_TAG),
             new Fonte("panvk-g76", Secao.MALI, "PanVK G76", "soulexit/panvk-kirin990", "^panvk-g76-kirin990-[\\d.]+\\.zip$",
                     true, true, "Mali-G76", mali(nums(76)), doNome("-([\\d.]+)\\.zip$")),

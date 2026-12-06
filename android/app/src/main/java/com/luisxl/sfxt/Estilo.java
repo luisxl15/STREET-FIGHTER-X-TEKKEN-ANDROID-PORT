@@ -167,6 +167,7 @@ final class Estilo {
         void painel(Canvas c, Path forma, RectF r, float escuro, boolean foco) {
             if (pronto) {
                 c.save();
+                c.clipRect(r); // o retângulo antes da forma: se o recorte pela forma falhar, o desfoque não vaza pela tela
                 c.clipPath(forma);
                 c.scale(4f, 4f);
                 c.drawRenderNode((android.graphics.RenderNode) borrado);

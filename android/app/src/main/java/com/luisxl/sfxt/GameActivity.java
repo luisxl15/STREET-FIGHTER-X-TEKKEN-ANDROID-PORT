@@ -189,6 +189,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             raiz.addView(new Monitor.CompilandoView(this));
         }
         setContentView(raiz);
+        LauncherActivity.semEscuroForcado(this);
         telaCheia();
         nativeRefreshRate(Math.round(getWindowManager().getDefaultDisplay().getRefreshRate()));
         if (!previa) iniciar(pasta, principal);

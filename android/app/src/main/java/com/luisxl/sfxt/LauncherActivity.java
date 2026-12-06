@@ -36,6 +36,24 @@ import java.util.List;
 // ajuste numa folha de vidro (listas agrupadas). Linguagem visual em Estilo. A arte vem da pasta do jogo (data/ui-arte e o
 // LiveArea do game/PCSE00005); nada do jogo vai no APK.
 public final class LauncherActivity extends Activity {
+    // O modo escuro forçado do sistema (MIUI/HyperOS, One UI, "tema escuro ampliado" do Android) escurece as cores do
+    // que o app desenha à mão e deixa uma névoa cinza sobre a arte. O tema já recusa (forceDarkAllowed); algumas
+    // versões só respeitam a recusa na própria janela e nas views.
+    static void semEscuroForcado(Activity a) {
+        if (Build.VERSION.SDK_INT < 29) return;
+        android.view.View d = a.getWindow().getDecorView();
+        d.setForceDarkAllowed(false);
+        if (d instanceof android.view.ViewGroup) semEscuro((android.view.ViewGroup) d);
+    }
+
+    private static void semEscuro(android.view.ViewGroup g) {
+        for (int i = 0; i < g.getChildCount(); i++) {
+            android.view.View v = g.getChildAt(i);
+            v.setForceDarkAllowed(false);
+            if (v instanceof android.view.ViewGroup) semEscuro((android.view.ViewGroup) v);
+        }
+    }
+
     private static final int PEDIR_ZIP = 7, PEDIR_PASTA = 8, PEDIR_ZIP_MOD = 9, PEDIR_PKG = 10, PEDIR_RIF = 11;
     static final String URL_LIVEPIX = "https://livepix.gg/luisxl15",
             URL_PAYPAL = "https://www.paypal.com/donate/?business=7MWMRNN92Z464&no_recurring=0&item_name=Street+Fighter+X+Tekken+Android",
@@ -52,6 +70,7 @@ public final class LauncherActivity extends Activity {
         Atualizador.tratar(this, getIntent()); // o resultado da instalação de uma atualização
         if (Build.VERSION.SDK_INT >= 29) tela.setForceDarkAllowed(false); // o modo escuro da One UI clareava o preto
         setContentView(tela);
+        semEscuroForcado(this);
         telaCheia();
         // sem som tocando, as teclas de volume mexiam na campainha (que o Não perturbe trava): aqui são da mídia
         setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);

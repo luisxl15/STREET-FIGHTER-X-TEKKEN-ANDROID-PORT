@@ -1592,6 +1592,7 @@ static bool rp_pipeline(VkFormat fmt) {
         si.maxLod = 0.f;
         VKC(vkCreateSampler(g_dev, &si, nullptr, &g_rp_sampler));
         si.magFilter = si.minFilter = VK_FILTER_LINEAR;
+        si.maxLod = 0.25f; // como o sampler linear das texturas do jogo (o que já funciona na Adreno 619)
         VKC(vkCreateSampler(g_dev, &si, nullptr, &g_cp_sampler));
     }
     g_rp_pipe = rp_criar_pipe(g_rp_pass);
@@ -2348,7 +2349,9 @@ Image *aplicar(Image &src, uint32_t w, uint32_t h) {
     if (g_a.w != w || g_a.h != h) {
         vkDeviceWaitIdle(g_dev);
         destroy(g_a), destroy(g_b);
-        const VkImageUsageFlags u = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+        // SAMPLED: a composição por render pass lê a g_b como textura (sem o bit é inválido; a Adreno 830 desenhava
+        // mesmo assim, a 619 dava preto)
+        const VkImageUsageFlags u = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
         if (!make_image(g_a, w, h, kColor, u) || !make_image(g_b, w, h, kColor, u)) {
             destroy(g_a), destroy(g_b);
             g_falhou = true;
