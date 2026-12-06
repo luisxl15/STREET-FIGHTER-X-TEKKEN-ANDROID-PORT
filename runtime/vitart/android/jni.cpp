@@ -311,17 +311,30 @@ JF(nativeSurface)(JNIEnv *e, jclass, jobject surface) {
     g_win = nw;
     g_gen++;
     if (nw) g_w = ANativeWindow_getWidth(nw), g_h = ANativeWindow_getHeight(nw);
+    if (nw) vt::logf("vitart: app: superfície criada %dx%d", g_w.load(), g_h.load());
+    else vt::logf("vitart: app: superfície destruída (o jogo fica sem tela até voltar)");
     if (!nw && g_holding) g_wcv.wait_for(lock, std::chrono::seconds(3), [] { return g_ack >= g_gen; });
 }
 
 JF(nativeSurfaceSize)(JNIEnv *, jclass, jint w, jint h) {
+    if (w != g_w || h != g_h) vt::logf("vitart: app: superfície mudou para %dx%d", (int)w, (int)h);
     g_w = w, g_h = h;
     g_resized = true;
 }
 
 JF(nativeVisible)(JNIEnv *, jclass, jboolean on) {
+    if (on != g_visible) vt::logf("vitart: app: %s", on ? "voltou para a frente" : "foi para o fundo (pausado)");
     g_visible = on;
     hostaudio::pause(!on);
+}
+
+// eventos do lado Java (memória baixa, temperatura, controle ligado/desligado) com o mesmo relógio do log
+JF(nativeLog)(JNIEnv *e, jclass, jstring s) {
+    if (!s) return;
+    const char *c = e->GetStringUTFChars(s, nullptr);
+    if (!c) return;
+    vt::logf("vitart: app: %s", c);
+    e->ReleaseStringUTFChars(s, c);
 }
 
 JF(nativeRefreshRate)(JNIEnv *, jclass, jint hz) { g_hz = hz > 0 ? hz : 60; }

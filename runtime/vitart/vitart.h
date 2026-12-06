@@ -32,6 +32,8 @@ void logf(const char *fmt, ...);
 bool ini_flag(const char *key, bool def);
 std::string ini_str(const char *key, const char *def); // vitart_options.ini, texto cru
 void ini_set(const char *key, const std::string &value); // grava no vitart_options.ini
+bool log_detalhado();               // VITART_LOG_DETALHADO=1: sem resumir os repetidos (core.cpp)
+void log_jogo(const std::string &s); // linha "[jogo] ..." com as repetidas resumidas
 [[noreturn]] void fatal(const char *fmt, ...);
 
 // ---- memória do guest ----

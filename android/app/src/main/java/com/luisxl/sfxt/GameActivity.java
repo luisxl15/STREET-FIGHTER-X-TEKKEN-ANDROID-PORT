@@ -55,6 +55,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     static native void nativeSurface(Object surface);
     static native void nativeSurfaceSize(int w, int h);
     static native void nativeVisible(boolean on);
+    static native void nativeLog(String s); // linha no vitart.log (eventos do Android)
     static native void nativeRefreshRate(int hz);
     static native void nativePad(int buttons, int lx, int ly, int rx, int ry, int active);
     static native void nativeTouch(boolean down, float nx, float ny);
@@ -99,6 +100,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     private static GameActivity ativa;
     private ControlesView controles;
     private Monitor.MonitorView monitor;
+    private Drivers.Driver driverDoJogo; // o driver Vulkan pedido ao shim (null = o do sistema), para o cabeçalho do log
     private final Handler ui = new Handler(Looper.getMainLooper());
 
     // o que a tela e o controle físico pedem, somados em enviar()
@@ -115,6 +117,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     protected void onDestroy() {
         if (travaRede != null && travaRede.isHeld()) travaRede.release();
         if (monitor != null) monitor.parar();
+        pararDeOuvir();
         super.onDestroy();
     }
 
@@ -148,6 +151,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         // (Drivers.paraJogo; a abertura conta para o teste de um driver novo)
         try {
             Drivers.Driver d = Drivers.paraJogo(this);
+            driverDoJogo = d;
             if (d != null) Drivers.jogoIniciando(this, d.pasta);
             android.system.Os.setenv("VITART_VK_LIBDIR", getApplicationInfo().nativeLibraryDir + "/", true);
             android.system.Os.setenv("VITART_VK_DRIVER_DIR", d != null ? new File(Drivers.base(this), d.pasta).getPath() + "/" : "", true);
@@ -192,7 +196,162 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         LauncherActivity.semEscuroForcado(this);
         telaCheia();
         nativeRefreshRate(Math.round(getWindowManager().getDefaultDisplay().getRefreshRate()));
-        if (!previa) iniciar(pasta, principal);
+        if (!previa) {
+            ouvirEventos();
+            iniciar(pasta, principal);
+        }
+    }
+
+    // Cabeçalho do vitart.log: o aparelho, o Android, a GPU e o driver pedido, uma linha por assunto ("\n" entre elas).
+    // Cada parte em try próprio: um dado que o fabricante esconde não pode derrubar o resto (nem o jogo).
+    private String infoDoAparelho(File raiz) {
+        List<String> l = new ArrayList<>();
+        try {
+            android.content.pm.PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
+            long cod = Build.VERSION.SDK_INT >= 28 ? pi.getLongVersionCode() : pi.versionCode;
+            l.add("app: versão " + pi.versionName + " (" + cod + ")");
+        } catch (Exception e) { l.add("app: ?"); }
+        l.add("aparelho: " + Build.MANUFACTURER + " " + Build.MODEL + " (" + Build.DEVICE + ", " + Build.PRODUCT + ")");
+        l.add("Android: " + Build.VERSION.RELEASE + " (SDK " + Build.VERSION.SDK_INT + "), build " + Build.DISPLAY
+                + (Build.VERSION.SDK_INT >= 23 ? ", patch de segurança " + Build.VERSION.SECURITY_PATCH : ""));
+        String soc = Build.VERSION.SDK_INT >= 31 ? Build.SOC_MANUFACTURER + " " + Build.SOC_MODEL + " | " : "";
+        l.add("SoC: " + soc + "hardware " + Build.HARDWARE + ", placa " + Build.BOARD);
+        try {
+            int n = Runtime.getRuntime().availableProcessors();
+            java.util.TreeSet<Integer> mhz = new java.util.TreeSet<>();
+            for (int i = 0; i < n; i++) {
+                File f = new File("/sys/devices/system/cpu/cpu" + i + "/cpufreq/cpuinfo_max_freq");
+                if (f.canRead()) mhz.add(Integer.parseInt(new String(Files.readAllBytes(f.toPath())).trim()) / 1000);
+            }
+            StringBuilder b = new StringBuilder();
+            for (int m : mhz) b.append(b.length() == 0 ? "" : " / ").append(String.format(java.util.Locale.US, "%.2f", m / 1000.0));
+            l.add("CPU: " + n + " núcleos, ABI " + Build.SUPPORTED_ABIS[0] + (b.length() > 0 ? ", máx " + b + " GHz" : ""));
+        } catch (Exception e) { l.add("CPU: " + Runtime.getRuntime().availableProcessors() + " núcleos"); }
+        try {
+            android.app.ActivityManager am = (android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE);
+            android.app.ActivityManager.MemoryInfo mi = new android.app.ActivityManager.MemoryInfo();
+            am.getMemoryInfo(mi);
+            l.add(String.format(java.util.Locale.US, "memória: %.1f GB, livre %.1f GB%s, limite do app %d MB", mi.totalMem / 1073741824.0,
+                    mi.availMem / 1073741824.0, mi.lowMemory ? " (POUCA MEMÓRIA)" : "", am.getLargeMemoryClass()));
+        } catch (Exception e) { l.add("memória: ?"); }
+        try {
+            android.util.DisplayMetrics dm = new android.util.DisplayMetrics();
+            getWindowManager().getDefaultDisplay().getRealMetrics(dm);
+            l.add("tela: " + dm.widthPixels + "x" + dm.heightPixels + " a " + Math.round(getWindowManager().getDefaultDisplay().getRefreshRate())
+                    + " Hz, " + dm.densityDpi + " dpi");
+        } catch (Exception e) { l.add("tela: ?"); }
+        try {
+            android.os.StatFs st = new android.os.StatFs(raiz.getPath());
+            l.add(String.format(java.util.Locale.US, "armazenamento: %.1f GB livres de %.1f GB na pasta do jogo", st.getAvailableBytes() / 1073741824.0,
+                    st.getTotalBytes() / 1073741824.0));
+        } catch (Exception e) { l.add("armazenamento: ?"); }
+        try {
+            GpuInfo g = GpuInfo.detectar(this);
+            l.add("GPU (lançador): " + g.nome + " (" + g.rotulo() + (g.origem.isEmpty() ? "" : ", pelo " + g.origem) + ")");
+        } catch (Exception e) { l.add("GPU (lançador): ?"); }
+        try {
+            Drivers.Driver d = driverDoJogo;
+            l.add("driver pedido: " + (d == null ? "o do sistema" : d.nome + " " + d.versao + " [" + d.pasta + "/" + d.biblioteca + "]")
+                    + ", modo " + Drivers.modo(this) + " (o que carregou de fato: linha \"Vulkan em\" abaixo)");
+        } catch (Exception e) { l.add("driver pedido: ?"); }
+        try {
+            l.add("idioma: lançador " + Idioma.nome(Idioma.atual(this)) + ", sistema " + java.util.Locale.getDefault().toLanguageTag());
+        } catch (Exception e) { l.add("idioma: ?"); }
+        try {
+            android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
+            String t = Build.VERSION.SDK_INT >= 29 ? "térmico " + pm.getCurrentThermalStatus() + " (0 normal ... 6 desligando)" : "";
+            android.content.Intent bat = registerReceiver(null, new android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED));
+            String b = "";
+            if (bat != null) {
+                int nv = bat.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1), esc = bat.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100);
+                int temp = bat.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, 0);
+                boolean carga = bat.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0) != 0;
+                b = "bateria " + (nv * 100 / Math.max(1, esc)) + "% a " + temp / 10.0 + " °C" + (carga ? ", carregando" : "");
+            }
+            l.add("energia: " + b + (t.isEmpty() || b.isEmpty() ? "" : ", ") + t + (pm.isPowerSaveMode() ? ", ECONOMIA DE ENERGIA LIGADA" : ""));
+        } catch (Exception e) { l.add("energia: ?"); }
+        try {
+            List<String> pads = new ArrayList<>();
+            for (int id : InputDevice.getDeviceIds()) {
+                InputDevice d = InputDevice.getDevice(id);
+                if (d != null && doControle(d)) {
+                    pads.add(descreverControle(d));
+                    padsVistos.put(id, descreverControle(d));
+                }
+            }
+            l.add("controles: " + (pads.isEmpty() ? "nenhum físico (só a tela)" : String.join("; ", pads)));
+        } catch (Exception e) { l.add("controles: ?"); }
+        return String.join("\n", l);
+    }
+
+    private static String descreverControle(InputDevice d) {
+        return d.getName() + String.format(java.util.Locale.US, " (%04x:%04x)", d.getVendorId(), d.getProductId());
+    }
+
+    // Eventos no vitart.log com o mesmo relógio das linhas do jogo: o sistema pedindo memória de volta, o aparelho
+    // esquentando (o Android corta a frequência: queda de FPS sem culpa do jogo) e controle ligado/desligado.
+    private static void logApp(String s) {
+        try { nativeLog(s); } catch (Throwable ignorada) { /* prévia: sem a biblioteca */ }
+    }
+
+    private final java.util.Map<Integer, String> padsVistos = new java.util.concurrent.ConcurrentHashMap<>();
+    private android.os.PowerManager.OnThermalStatusChangedListener ouvinteTermico;
+    private final android.hardware.input.InputManager.InputDeviceListener ouvinteControles =
+            new android.hardware.input.InputManager.InputDeviceListener() {
+                @Override public void onInputDeviceAdded(int id) {
+                    InputDevice d = InputDevice.getDevice(id);
+                    if (d != null && doControle(d)) {
+                        padsVistos.put(id, descreverControle(d));
+                        logApp("controle ligado: " + descreverControle(d));
+                    }
+                }
+                @Override public void onInputDeviceRemoved(int id) {
+                    String n = padsVistos.remove(id);
+                    if (n != null) logApp("controle desligado: " + n);
+                }
+                @Override public void onInputDeviceChanged(int id) { }
+            };
+
+    private void ouvirEventos() {
+        try {
+            ((android.hardware.input.InputManager) getSystemService(INPUT_SERVICE)).registerInputDeviceListener(ouvinteControles, ui);
+        } catch (Exception ignorada) { }
+        if (Build.VERSION.SDK_INT >= 29) {
+            try {
+                ouvinteTermico = st -> {
+                    final String[] nomes = {"normal", "leve", "moderado", "severo", "crítico", "emergência", "desligando"};
+                    logApp("temperatura do aparelho: " + (st >= 0 && st < nomes.length ? nomes[st] : String.valueOf(st))
+                            + (st >= 2 ? " (o Android reduz a velocidade da CPU/GPU)" : ""));
+                };
+                ((android.os.PowerManager) getSystemService(POWER_SERVICE)).addThermalStatusListener(ouvinteTermico);
+            } catch (Exception ignorada) { }
+        }
+    }
+
+    private void pararDeOuvir() {
+        try {
+            ((android.hardware.input.InputManager) getSystemService(INPUT_SERVICE)).unregisterInputDeviceListener(ouvinteControles);
+        } catch (Exception ignorada) { }
+        if (Build.VERSION.SDK_INT >= 29 && ouvinteTermico != null) {
+            try {
+                ((android.os.PowerManager) getSystemService(POWER_SERVICE)).removeThermalStatusListener(ouvinteTermico);
+            } catch (Exception ignorada) { }
+        }
+    }
+
+    @Override
+    public void onTrimMemory(int nivel) {
+        super.onTrimMemory(nivel);
+        String n = nivel >= 80 ? "o app pode ser fechado" : nivel >= 60 ? "moderado" : nivel >= 40 ? "app no fundo"
+                : nivel >= 20 ? "interface escondida" : nivel >= 15 ? "CRÍTICO com o jogo aberto"
+                : nivel >= 10 ? "baixo com o jogo aberto" : "moderado com o jogo aberto";
+        if (nivel != 20) logApp("o sistema pediu memória de volta: nível " + nivel + " (" + n + ")");
+    }
+
+    @Override
+    public void onLowMemory() {
+        super.onLowMemory();
+        logApp("memória do aparelho esgotada (onLowMemory): o Android pode fechar o jogo");
     }
 
     // a mesma linha de comando do vitart.exe do PC, com a pasta copiada do PC no armazenamento do celular
@@ -204,6 +363,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         //noinspection ResultOfMethodCallIgnored
         logs.mkdirs();
         nativeSetenv("VITART_VULKAN", "1");
+        nativeSetenv("VITART_INFO", infoDoAparelho(raiz)); // cabeçalho do vitart.log (core.cpp)
         nativeSetenv("VITART_LANG", String.valueOf(Idioma.atual(this))); // o idioma do lançador (jogo e troféus)
         textoDoJogo(raiz, Idioma.atual(this) == 17); // textos do jogo em pt-BR ou inglês conforme o idioma
         // o language= do ini manda no jogo (e nos menus do vitart, que vêm da tradução): segue o do lançador a cada

@@ -23,6 +23,8 @@
 #include <chrono>
 #include <cstdarg>
 #include <cstdio>
+#include <cstring>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -31,6 +33,9 @@
 #include <thread>
 #include <unordered_map>
 #include <unordered_set>
+#ifndef _WIN32
+extern char **environ; // as variáveis VITART_* no cabeçalho do log
+#endif
 
 extern "C" {
 #include "arc_host.h"
@@ -56,8 +61,10 @@ void logf(const char *fmt, ...) {
     fputc('\n', stderr);
 #endif
     if (g_logfile) {
-        fputs(buf, g_logfile);
-        fputc('\n', g_logfile);
+        // tempo desde o início em cada linha: mostra o que aconteceu junto (travada, pausa, troca de tela)
+        static const auto t0 = std::chrono::steady_clock::now();
+        const double t = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+        fprintf(g_logfile, "[%7.1fs] %s\n", t, buf);
         fflush(g_logfile);
     }
 }
@@ -93,9 +100,69 @@ static std::map<std::string, std::string> &ini_kv() {
     return kv;
 }
 
+// ---- log enxuto. VITART_LOG_DETALHADO=1 (ou log_detalhado=1 no ini) volta tudo linha a linha; sem ele os repetidos
+// viram resumo (sceIoOpen, prints do jogo, estatísticas a cada 10 s, travadas).
+bool log_detalhado() {
+    static const bool d = [] {
+        const char *e = getenv("VITART_LOG_DETALHADO");
+        return (e && *e && *e != '0') || ini_flag("log_detalhado", false);
+    }();
+    return d;
+}
+
+// Linha do jogo ([jogo] ...): as parecidas (só os números mudam, como os 245 "[DLC] add content path") aparecem 3
+// vezes, a 3ª com o aviso; as próximas ficam de fora.
+std::string sem_numeros(const std::string &s); // hle_io.cpp
+void log_jogo(const std::string &s) {
+    static std::mutex m;
+    static std::unordered_map<std::string, uint32_t> vistas;
+    uint32_t n;
+    {
+        std::lock_guard<std::mutex> lk(m);
+        n = ++vistas[sem_numeros(s)];
+    }
+    if (n <= 2 || log_detalhado()) logf("[jogo] %s", s.c_str());
+    else if (n == 3) logf("[jogo] %s  (as próximas parecidas ficam de fora)", s.c_str());
+}
+
+// Cabeçalho: quando, o aparelho (VITART_INFO, montado pela GameActivity), as opções do ini e as variáveis VITART_*.
+static void log_cabecalho() {
+    char quando[64] = "?";
+    const time_t t = time(nullptr);
+    if (const struct tm *tm = localtime(&t)) strftime(quando, sizeof quando, "%Y-%m-%d %H:%M:%S", tm);
+    logf("======== vitart: diagnóstico (%s) ========", quando);
+    if (const char *info = getenv("VITART_INFO"); info && *info) {
+        std::string s = info;
+        for (size_t p = 0; p <= s.size();) {
+            const size_t q = (std::min)(s.find('\n', p), s.size());
+            if (q > p) logf("  %s", s.substr(p, q - p).c_str());
+            p = q + 1;
+        }
+    } else {
+#ifdef _WIN32
+        logf("  PC (Windows)");
+#endif
+    }
+    std::string op;
+    for (auto &[k, v] : ini_kv()) op += (op.empty() ? "" : ", ") + k + "=" + v;
+    logf("  opções: %s", op.empty() ? "(vitart_options.ini vazio ou ausente)" : op.c_str());
+#ifndef _WIN32
+    std::string ev;
+    for (char **e = ::environ; e && *e; e++)
+        if (!strncmp(*e, "VITART_", 7) && strncmp(*e, "VITART_INFO=", 12)) ev += (ev.empty() ? "" : ", ") + std::string(*e);
+    if (!ev.empty()) logf("  variáveis: %s", ev.c_str());
+#endif
+    logf("  log %s (VITART_LOG_DETALHADO=1 mostra tudo linha a linha)", log_detalhado() ? "DETALHADO" : "enxuto");
+    logf("==========================================================");
+}
+
 // Grava chave=valor no vitart_options.ini (troca a linha ou acrescenta) e no mapa em memória.
 void ini_set(const char *key, const std::string &value) {
     auto &kv = ini_kv();
+    const auto velho = kv.find(key);
+    if (velho == kv.end() || velho->second != value) // menu de gráficos, lançador, proporção: o que mudou e quando
+        logf("vitart: opção %s = %s%s%s", key, value.c_str(), velho == kv.end() ? "" : " (era ",
+             velho == kv.end() ? "" : (velho->second + ")").c_str());
     kv[key] = value;
     if (g_data.empty()) return;
     const std::string path = g_data + "/vitart_options.ini";
@@ -887,8 +954,12 @@ static void link_imports() {
             g_bindings[imp.stub] = std::move(b);
         }
     logf("vitart: imports de função: %u para outros módulos, %u HLE implementados, %u ausentes", n_exp, n_hle, n_missing);
-    for (auto &[lib, n] : missing_by_lib)
-        logf("    ausentes em %-24s %u", lib.c_str(), n);
+    std::string aus;
+    for (auto &[lib, n] : missing_by_lib) {
+        if (log_detalhado()) logf("    ausentes em %-24s %u", lib.c_str(), n);
+        aus += (aus.empty() ? "" : ", ") + lib + " " + std::to_string(n);
+    }
+    if (!log_detalhado() && !aus.empty()) logf("vitart:   ausentes por módulo: %s", aus.c_str());
 }
 
 static void load_hle_vars(const std::string &path) {
@@ -1287,6 +1358,7 @@ int main(int argc, char **argv) {
     }
 #endif
     if (!log_path.empty() && ini_flag("log", true)) g_logfile = fopen(log_path.c_str(), "w");
+    log_cabecalho();
     if (const char *tr = getenv("VITART_TRACE"); tr && *tr) { // vazio = desligado
         g_trace = true;
         std::string f = tr;

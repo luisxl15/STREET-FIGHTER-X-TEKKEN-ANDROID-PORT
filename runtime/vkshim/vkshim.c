@@ -1,5 +1,5 @@
-// libvulkan.so próprio do APK: o libvitart.so resolve as funções Vulkan aqui (o linker do Android procura na pasta
-// do app antes da do sistema), e cada uma é um salto pela tabela g_vkshim (vkshim_stubs.S, gerado pelo
+// libvkshim.so do APK: o libvitart.so resolve as funções Vulkan aqui (ele pede libvkshim.so, não libvulkan.so,
+// que no Android 17 o linker sempre resolve para a do sistema), e cada uma é um salto pela tabela g_vkshim (vkshim_stubs.S, gerado pelo
 // scripts/build-android-vkshim.sh). Na carga a tabela é preenchida com o loader do sistema ou, se a GameActivity
 // escolheu um driver (Turnip etc.), com o loader aberto pela libadrenotools apontando para ele.
 //
@@ -45,6 +45,19 @@ static void *abrir(void) {
             LOG("Vulkan pelo driver próprio %s%s", dir, nome);
             return h;
         }
+        // Android novo: o contorno de namespace da libadrenotools pode não achar mais os símbolos privados do linker.
+        // O .so do driver está na pasta interna do app (o dlopen só recusa o armazenamento comum): abre direto, sem
+        // os ganchos.
+        char caminho[1200];
+        snprintf(caminho, sizeof caminho, "%s%s", dir, nome);
+        void *direto = dlopen(caminho, RTLD_NOW | RTLD_LOCAL);
+        // só serve se o driver exporta as funções (a tabela é preenchida por dlsym); um ICD puro, só com vk_icd*, não
+        if (direto && dlsym(direto, "vkCreateInstance") && dlsym(direto, "vkEnumeratePhysicalDevices")) {
+            snprintf(g_status, sizeof g_status, "driver próprio (sem adrenotools): %s", nome);
+            LOG("Vulkan pelo driver próprio, aberto direto: %s", caminho);
+            return direto;
+        }
+        if (direto) dlclose(direto);
         const char *erro = dlerror();
         snprintf(g_status, sizeof g_status, "driver próprio %s não abriu (%s); usando o do sistema", nome, erro ? erro : "?");
         LOG("%s", g_status);
@@ -59,8 +72,7 @@ __attribute__((constructor)) static void vkshim_init(void) {
         return;
     }
     typedef void (*Fn)(void);
-    Fn (*gipa)(void *, const char *) = (Fn(*)(void *, const char *))dlsym(h, "vkGetInstanceProcAddr");
-    int faltam = 0;
+    Fn (*gipa)(void *, const char *) = (Fn(*)(void *, const char *))dlsym(h, "vkGetInstanceProcAddr");    int faltam = 0;
     for (int i = 0; i < kVkshimCount; i++) {
         g_vkshim[i] = dlsym(h, kVkshimNames[i]);
         if (!g_vkshim[i] && gipa) g_vkshim[i] = (void *)gipa(NULL, kVkshimNames[i]);

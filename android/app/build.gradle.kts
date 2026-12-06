@@ -22,8 +22,8 @@ android {
         applicationId = "com.luisxl.sfxt"
         minSdk = 28 // AAudio e Vulkan 1.1 de verdade
         targetSdk = 35
-        versionCode = 7
-        versionName = "0.3.4"
+        versionCode = 8
+        versionName = "0.3.5"
         ndk { abiFilters += listOf("arm64-v8a") }
     }
     sourceSets["main"].jniLibs.directories.add("src/main/jniLibs")

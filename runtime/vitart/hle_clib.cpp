@@ -57,7 +57,7 @@ VT_HLE(sceClibStrrchr) {
 VT_HLE(sceClibVprintf) {
     std::string s = guest_vformat(arg(ctx, 0), arg(ctx, 1));
     while (!s.empty() && s.back() == '\n') s.pop_back();
-    logf("[jogo] %s", s.c_str());
+    log_jogo(s);
     ret(ctx, (uint32_t)s.size());
 }
 VT_HLE(sceClibVsnprintf) {

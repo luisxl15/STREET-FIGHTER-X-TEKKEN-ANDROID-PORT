@@ -2499,18 +2499,10 @@ bool present(uint32_t addr) {
     dst.fmt = g_swap_fmt;
     // com o render pass, o quadro é montado na g_rp_img (e por desenho, se o render pass da composição existe)
     const bool rp = g_rp_on && g_rp_img.img && idx < g_rp_fbs.size();
-    const bool por_desenho = rp && g_cp_fb;
     Image &alvo = rp ? g_rp_img : dst;
     g_ovl_fmt = alvo.fmt;
     // A imagem no retângulo da proporção escolhida (gvk::area_de_apresentacao: original, 16:9, 4:3, esticada ou
     // preenchendo com corte); o resto fica preto (por desenho, o clear do render pass da composição).
-    if (!por_desenho) {
-        barrier(src, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
-        barrier(alvo, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-        const VkClearColorValue black{};
-        const VkImageSubresourceRange all{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-        vkCmdClearColorImage(g_pcmd, alvo.img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &all);
-    }
     int32_t ar[4];
     float corte[4];
     area_de_apresentacao(g_swap_extent.width, g_swap_extent.height, src.w, src.h, ar, corte);
@@ -2532,12 +2524,33 @@ bool present(uint32_t addr) {
                    ah = (uint32_t)std::lround(dh / std::max(1e-3f, corte[3] - corte[1]));
     if (up::g_modo == up::kFsr && srcp == &it->second.color && aw > src.w && ah > src.h) // só ampliando
         amp = up::aplicar(src, aw, ah);
+    // Filtro linear (Desativada, ou FSR que não amplia porque a imagem já é maior) vai por blit, não por amostragem
+    // no shader: o driver antigo da Adreno 650 (512.502) dava tela preta ao amostrar com filtro linear o alvo
+    // alargado da luta (widescreen nativo, 2328 de largura em 2x), e só lá; ponto (Pixel, a saída do FSR) segue por
+    // desenho. VITART_COMPOR=desenho força o desenho também no linear (teste).
+    static const bool linear_desenho = getenv("VITART_COMPOR") && !std::strcmp(getenv("VITART_COMPOR"), "desenho");
+    const bool ponto = amp || up::g_modo == up::kPixel;
+    const bool por_desenho = rp && g_cp_fb && (ponto || linear_desenho);
+    {
+        static int ultimo = -1;
+        const int caminho = por_desenho ? (ponto ? 0 : 1) : 2;
+        if (caminho != ultimo)
+            ultimo = caminho, vt::logf("vitart: apresentação: %ux%u -> %dx%d (%s) por %s", src.w, src.h, dw, dh,
+                                       amp ? "FSR" : ponto ? "pixel" : "linear", por_desenho ? "desenho" : "blit");
+    }
+    if (!por_desenho) {
+        barrier(alvo, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+        const VkClearColorValue black{};
+        const VkImageSubresourceRange all{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        vkCmdClearColorImage(g_pcmd, alvo.img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &all);
+    }
     if (por_desenho) {
         // o trecho mostrado (corte) em coordenadas de textura; FSR já no tamanho da tela e o modo pixel: por ponto
         const float uvr[4] = {corte[0], corte[1], corte[2], corte[3]};
-        cp_compor(amp ? *amp : src, uvr, amp || up::g_modo == up::kPixel, dx, dy, dw, dh);
+        cp_compor(amp ? *amp : src, uvr, ponto, dx, dy, dw, dh);
     } else if (amp) {
         recorte(aw, ah);
+        barrier(*amp, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
         vkCmdBlitImage(g_pcmd, amp->img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, alvo.img, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1,
                        &b, VK_FILTER_NEAREST);
     } else {
@@ -2714,8 +2727,38 @@ bool init(bool validation, bool window) {
             std::fclose(f);
         }
 #endif
-        vt::logf("vitart: Vulkan em %s (driver 0x%x), profundidade %s%s%s", pp.deviceName, pp.driverVersion,
-                 kDepth == VK_FORMAT_D24_UNORM_S8_UINT ? "D24S8" : "D32S8", *carga ? "; " : "", carga);
+        vt::logf("vitart: Vulkan em %s (driver 0x%x = %u.%u.%u, API %u.%u.%u), profundidade %s%s%s", pp.deviceName,
+                 pp.driverVersion, VK_VERSION_MAJOR(pp.driverVersion), VK_VERSION_MINOR(pp.driverVersion),
+                 VK_VERSION_PATCH(pp.driverVersion), VK_VERSION_MAJOR(pp.apiVersion), VK_VERSION_MINOR(pp.apiVersion),
+                 VK_VERSION_PATCH(pp.apiVersion), kDepth == VK_FORMAT_D24_UNORM_S8_UINT ? "D24S8" : "D32S8",
+                 *carga ? "; " : "", carga);
+        { // nome e compilação do driver (Qualcomm "512.530", Turnip "Mesa 25.x"): o que mais ajuda a separar relatos
+            uint32_t n = 0;
+            vkEnumerateDeviceExtensionProperties(g_phys, nullptr, &n, nullptr);
+            std::vector<VkExtensionProperties> ex(n);
+            vkEnumerateDeviceExtensionProperties(g_phys, nullptr, &n, ex.data());
+            bool tem = pp.apiVersion >= VK_API_VERSION_1_2;
+            for (auto &e : ex) tem = tem || !std::strcmp(e.extensionName, "VK_KHR_driver_properties");
+            if (tem) {
+                VkPhysicalDeviceDriverProperties dp{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES};
+                VkPhysicalDeviceProperties2 p2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};
+                p2.pNext = &dp;
+                vkGetPhysicalDeviceProperties2(g_phys, &p2);
+                vt::logf("vitart: driver Vulkan: %s | %s | id %d, conformidade %u.%u.%u.%u, %u extensões", dp.driverName,
+                         dp.driverInfo, (int)dp.driverID, dp.conformanceVersion.major, dp.conformanceVersion.minor,
+                         dp.conformanceVersion.subminor, dp.conformanceVersion.patch, n);
+            } else {
+                vt::logf("vitart: driver Vulkan: sem VK_KHR_driver_properties, %u extensões", n);
+            }
+            VkPhysicalDeviceMemoryProperties mp;
+            vkGetPhysicalDeviceMemoryProperties(g_phys, &mp);
+            uint64_t local = 0;
+            for (uint32_t i = 0; i < mp.memoryHeapCount; i++)
+                if (mp.memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) local += mp.memoryHeaps[i].size;
+            vt::logf("vitart: GPU: %s, id 0x%04x:0x%04x, memória local %llu MB, imagem 2D máx %u, %u heaps",
+                     pp.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU ? "integrada" : "outro tipo", pp.vendorID,
+                     pp.deviceID, (unsigned long long)(local >> 20), pp.limits.maxImageDimension2D, mp.memoryHeapCount);
+        }
     }
     VkCommandPoolCreateInfo pci{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
     pci.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;

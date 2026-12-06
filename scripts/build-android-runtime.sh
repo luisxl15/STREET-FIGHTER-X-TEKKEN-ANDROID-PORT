@@ -35,4 +35,6 @@ done
   third_party/ffmpeg-android/lib/libavutil.a -lz \
   -lvulkan -laaudio -landroid -llog -ldl -lm
 "$TC/llvm-strip" --strip-unneeded build/lib/libvitart.so
+# o Vulkan vem do shim do APK (libvkshim.so, scripts/build-android-vkshim.sh, rodar depois deste)
+python tools/pede_vkshim.py build/lib/libvitart.so
 echo "pronto: build/lib/libvitart.so ($(du -h build/lib/libvitart.so | cut -f1))"

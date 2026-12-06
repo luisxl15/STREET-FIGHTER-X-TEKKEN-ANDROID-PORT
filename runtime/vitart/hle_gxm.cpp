@@ -44,6 +44,7 @@
 
 namespace vt {
 std::string mods_dir_for(const std::string &psarc_name); // hle_io.cpp: pasta dos mods
+void io_resumo(); // hle_io.cpp: sceIoOpen dos últimos 10 s e arquivos que não existem
 
 constexpr uint32_t SCE_OK = 0;
 constexpr uint32_t GXM_ERROR_INVALID_POINTER = 0x805B0009u;
@@ -114,7 +115,7 @@ static void report_frame() {
     const auto now = std::chrono::steady_clock::now();
     const double dt = std::chrono::duration<double>(now - g_last_report).count();
     if (dt >= 5.0) {
-        logf("vitart: gxm: %llu quadros (%.1f/s), %llu cenas, %llu desenhos no total", (unsigned long long)f,
+        if (log_detalhado()) logf("vitart: gxm: %llu quadros (%.1f/s), %llu cenas, %llu desenhos no total", (unsigned long long)f,
             (f - g_last_frames) / dt, (unsigned long long)g_scenes.load(), (unsigned long long)g_draws.load());
         g_last_report = now;
         g_last_frames = f;
@@ -2123,6 +2124,8 @@ static void hitch_tick() {
     static clk::time_point last = clk::now(), window = clk::now();
     static gvk::Stats prev{};
     static uint32_t frames = 0, wframes = 0, slow = 0, logged = 0;
+    static uint32_t c_tex = 0, c_pipe = 0, c_gpu = 0, c_outra = 0; // causa provável das travadas da janela
+    static uint32_t worst_q = 0;
     static double worst = 0;
     const auto now = clk::now();
     const double ms = std::chrono::duration<double, std::milli>(now - last).count();
@@ -2133,8 +2136,15 @@ static void hitch_tick() {
     frames++, wframes++;
     if (frames > 300 && ms > (g_limite_fps.load() == 30 ? 45.0 : 25.0)) { // com o limite de 30, o quadro normal tem 33 ms
         slow++;
-        worst = ms > worst ? ms : worst;
-        if (logged++ < 400)
+        if (ms > worst) worst = ms, worst_q = g_present_frame.load();
+        const uint32_t tx = d32(st.uploads, prev.uploads), pp = d32(st.pipes, prev.pipes);
+        const double gw = d64(st.wait_ns, prev.wait_ns) / 1e6;
+        if (pp) c_pipe++;
+        else if (tx) c_tex++;
+        else if (gw > 5.0) c_gpu++;
+        else c_outra++;
+        // enxuto: as 10 primeiras e as grandes (>= 100 ms) uma a uma; o resto entra no ritmo
+        if ((log_detalhado() || logged < 10 || ms >= 100.0) && logged++ < 400)
             logf("vitart: travada %.1f ms (quadro %u): texturas novas %u (%.1f ms), pipelines %u (%.1f ms), cópias %u, "
                  "espera GPU %.1f ms",
                  ms, g_present_frame.load(), d32(st.uploads, prev.uploads), d64(st.alloc_ns, prev.alloc_ns) / 1e6,
@@ -2143,13 +2153,18 @@ static void hitch_tick() {
     }
     prev = st;
     if (now - window > std::chrono::seconds(10)) {
-        if (frames > 300) logf("vitart: ritmo: %u quadros em 10 s, %u acima de 25 ms (pior %.1f ms)", wframes, slow, worst);
+        if (frames > 300 && !slow) logf("vitart: ritmo: %u quadros em 10 s, nenhuma travada", wframes);
+        else if (frames > 300)
+            logf("vitart: ritmo: %u quadros em 10 s, %u travadas (pior %.1f ms no quadro %u; com pipeline novo %u, textura nova %u, "
+                 "espera da GPU %u, outra causa %u)", wframes, slow, worst, worst_q, c_pipe, c_tex, c_gpu, c_outra);
+        c_tex = c_pipe = c_gpu = c_outra = 0;
+        io_resumo();
         static uint64_t pbr_prev = 0, draws_prev = 0;
         if (g_pbr_draws != pbr_prev)
             logf("vitart: PBR em %llu de %llu desenhos nos últimos 10 s", (unsigned long long)(g_pbr_draws - pbr_prev),
                  (unsigned long long)(g_vk_draws - draws_prev));
         pbr_prev = g_pbr_draws, draws_prev = g_vk_draws;
-        logf("vitart: PBR recusado: sem material %llu, blend %llu, sem variante %llu, sem perspectiva %llu",
+        if (log_detalhado()) logf("vitart: PBR recusado: sem material %llu, blend %llu, sem variante %llu, sem perspectiva %llu",
              (unsigned long long)g_pbr_why[0], (unsigned long long)g_pbr_why[1], (unsigned long long)g_pbr_why[2],
              (unsigned long long)g_pbr_why[3]);
         for (auto &[b, n] : g_pbr_blends)
@@ -2159,11 +2174,12 @@ static void hitch_tick() {
         {
             uint32_t ps[6];
             gvk::post_stats(ps);
-            logf("vitart: pós: %u aplicados, sem matriz %u, sem ponto do HUD %u, alvo da tela 0x%08x, último 3D %u, HUD em %u",
-                 ps[0], ps[1], ps[2], ps[3], ps[4], ps[5]);
+            if (log_detalhado() || ps[0])
+                logf("vitart: pós: %u aplicados, sem matriz %u, sem ponto do HUD %u, alvo da tela 0x%08x, último 3D %u, HUD em %u",
+                     ps[0], ps[1], ps[2], ps[3], ps[4], ps[5]);
             float fv[4];
             gvk::post_focus_values(fv);
-            logf("vitart: pós: foco %.3f, alvo %.3f, profundidade mín %.7f máx %.7f", fv[0], fv[1], fv[2], fv[3]);
+            if (log_detalhado() || ps[0]) logf("vitart: pós: foco %.3f, alvo %.3f, profundidade mín %.7f máx %.7f", fv[0], fv[1], fv[2], fv[3]);
         }
         window = now, slow = 0, worst = 0, wframes = 0;
     }
@@ -2316,11 +2332,30 @@ void gxm_present(uint32_t fb) {
     if (census() && frame % 600 == 0) {
         for (auto &[k, n] : g_census) logf("vitart: censo: %s: %llu", k.c_str(), (unsigned long long)n);
     }
-    if (frame % 120 == 0) {
-        logf("vitart: tempo por quadro (média de 120): vk_draw %.1f ms (gvk::draw %.1f ms), apresentar %.1f ms",
-             g_t_draw.exchange(0) / 120e6, g_t_gvk.exchange(0) / 120e6, g_t_present.exchange(0) / 120e6);
+    // a cada N quadros: detalhado = 4 a 5 linhas a cada 120; enxuto = 1 linha a cada 600 (~10 s), com o essencial
+    static const uint32_t N = log_detalhado() ? 120 : 600;
+    if (frame % N == 0) {
+        const double qn = N; // médias por quadro
+        if (!log_detalhado()) {
+            const gvk::Stats s = gvk::take_stats();
+            const double tex = g_t_tex.exchange(0) / (qn * 1e6), idx = g_t_idx.exchange(0) / (qn * 1e6), attr = g_t_attr.exchange(0) / (qn * 1e6);
+            g_t_hash = 0, g_t_dec = 0, g_n_dec = 0, g_t_pinc = 0, g_t_uw = 0;
+            {
+                std::lock_guard<std::mutex> lk(g_redec_m);
+                g_redec.clear();
+            }
+            logf("vitart: por quadro (média de %u): CPU desenho %.1f ms, hle %.1f ms, apresentar %.1f ms | GPU %.1f ms (pós %.1f, "
+                 "apresentação %.1f), espera %.1f ms | %.0f desenhos, %.1f passadas, %.1f texturas novas, %u pipelines novos, "
+                 "%.1f Mpx",
+                 N, g_t_draw.exchange(0) / (qn * 1e6), idx + attr + tex, g_t_present.exchange(0) / (qn * 1e6), s.gpu_ns / (qn * 1e6),
+                 s.post_gpu_ns / (qn * 1e6), s.pres_gpu_ns / (qn * 1e6), s.wait_ns / (qn * 1e6), s.draws / qn, s.passes / qn,
+                 s.uploads / qn, s.pipes, s.pass_px / (qn * 1e6));
+            g_t_gvk = 0;
+        } else {
+        logf("vitart: tempo por quadro (média de %u): vk_draw %.1f ms (gvk::draw %.1f ms), apresentar %.1f ms", N,
+             g_t_draw.exchange(0) / (qn * 1e6), g_t_gvk.exchange(0) / (qn * 1e6), g_t_present.exchange(0) / (qn * 1e6));
         logf("vitart:   hle por quadro: índices %.1f ms, atributos %.1f ms, estado+texturas %.1f ms",
-             g_t_idx.exchange(0) / 120e6, g_t_attr.exchange(0) / 120e6, g_t_tex.exchange(0) / 120e6);
+             g_t_idx.exchange(0) / (qn * 1e6), g_t_attr.exchange(0) / (qn * 1e6), g_t_tex.exchange(0) / (qn * 1e6));
         if (frame % 600 == 0) { // as mais redecodificadas nos últimos 600 quadros
             std::vector<std::pair<uint32_t, Redec>> v;
             {
@@ -2337,17 +2372,18 @@ void gxm_present(uint32_t fb) {
                      v[i].second.w, v[i].second.h, v[i].second.n, v[i].second.vezes, v[i].second.mudou, v[i].second.icone);
         }
         logf("vitart:   estado+texturas: conferência %.2f ms, decodificação %.2f ms (%.1f texturas), pincel %.2f ms, widescreen %.2f ms",
-             g_t_hash.exchange(0) / 120e6, g_t_dec.exchange(0) / 120e6, g_n_dec.exchange(0) / 120.0, g_t_pinc.exchange(0) / 120e6,
-             g_t_uw.exchange(0) / 120e6);
+             g_t_hash.exchange(0) / (qn * 1e6), g_t_dec.exchange(0) / (qn * 1e6), g_n_dec.exchange(0) / qn, g_t_pinc.exchange(0) / (qn * 1e6),
+             g_t_uw.exchange(0) / (qn * 1e6));
         const gvk::Stats s = gvk::take_stats();
         logf("vitart:   gvk por quadro: espera %.1f ms, GPU %.1f ms, imagens %.1f ms, pipelines %.1f ms, anel %.1f ms, "
              "descritores %.1f ms; %.1f envios, %.1f desenhos, %.1f cópias de alvo, %.1f texturas, %u pipelines novos; "
              "%.1f passadas, %.1f barreiras, %.1f leituras diretas de alvo, %.1f limpezas na passada; apresentação: imagem %.1f ms, anterior %.1f ms, entrega %.1f ms; "
              "anel %.2f MB copiados, %.2f MB reaproveitados; GPU do pós %.1f ms, GPU da apresentação %.1f ms, passadas %.2f Mpx",
-             s.wait_ns / 120e6, s.gpu_ns / 120e6, s.alloc_ns / 120e6, s.pipe_ns / 120e6, s.ring_ns / 120e6,
-             s.desc_ns / 120e6, s.submits / 120.0, s.draws / 120.0, s.snapshots / 120.0, s.uploads / 120.0, s.pipes, s.passes / 120.0, s.barriers / 120.0, s.direct_reads / 120.0, s.clears_in_pass / 120.0,
-             s.acquire_ns / 120e6, s.pfence_ns / 120e6, s.qpresent_ns / 120e6, s.ring_bytes / 120e6, s.reused_bytes / 120e6,
-             s.post_gpu_ns / 120e6, s.pres_gpu_ns / 120e6, s.pass_px / 120e6);
+             s.wait_ns / (qn * 1e6), s.gpu_ns / (qn * 1e6), s.alloc_ns / (qn * 1e6), s.pipe_ns / (qn * 1e6), s.ring_ns / (qn * 1e6),
+             s.desc_ns / (qn * 1e6), s.submits / qn, s.draws / qn, s.snapshots / qn, s.uploads / qn, s.pipes, s.passes / qn, s.barriers / qn, s.direct_reads / qn, s.clears_in_pass / qn,
+             s.acquire_ns / (qn * 1e6), s.pfence_ns / (qn * 1e6), s.qpresent_ns / (qn * 1e6), s.ring_bytes / (qn * 1e6), s.reused_bytes / (qn * 1e6),
+             s.post_gpu_ns / (qn * 1e6), s.pres_gpu_ns / (qn * 1e6), s.pass_px / (qn * 1e6));
+        }
     }
     if (gvk::window_closed()) {
         logf("vitart: janela fechada (%llu desenhos Vulkan, %llu sem shader, %llu de texto em 4:3)", (unsigned long long)g_vk_draws,

@@ -13,11 +13,13 @@
 #include <cstdarg>
 #include <cstdio>
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <vector>
 #include <mutex>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 
 #include <fcntl.h>
 #ifdef _WIN32
@@ -654,6 +656,82 @@ static void fill_stat(uint32_t st, const fs::path &p) {
     }
 }
 
+// ---- resumo do sceIoOpen no log. O jogo procura cada arquivo em várias pastas (patch/, resource_psp2/, stream/,
+// archive/...) e quase toda tentativa falha de propósito (o arquivo está nos pacotes), e abre as 245 DLCs uma a uma:
+// era mais da metade do log. Agora as 2 primeiras falhas de cada pasta e as 2 primeiras aberturas de cada caminho
+// "parecido" (números trocados por #: addcont0:#COSSWPSF#/...) aparecem; o resto entra na contagem de 10 s
+// (io_resumo, chamado pelo hle_gxm). Falha de escrita/criação aparece sempre. VITART_LOG_DETALHADO=1 mostra tudo.
+namespace {
+std::mutex g_iolog_m;
+std::map<std::string, uint32_t> g_io_falhas_total, g_io_falhas_janela, g_io_abertos_janela; // por pasta
+std::unordered_map<std::string, uint32_t> g_io_abertos;                                    // por caminho sem números
+
+std::string io_pasta(const std::string &p) {
+    const size_t c = p.find(':');
+    const size_t b = p.find('/', c == std::string::npos ? 0 : c + 1);
+    return b == std::string::npos ? p.substr(0, c == std::string::npos ? 0 : c + 1) : p.substr(0, b + 1);
+}
+} // namespace
+
+// o texto com cada sequência de algarismos trocada por # (agrupa linhas que só mudam o número)
+std::string sem_numeros(const std::string &s) {
+    std::string r;
+    r.reserve(s.size());
+    for (size_t i = 0; i < s.size(); i++) {
+        if (s[i] >= '0' && s[i] <= '9') {
+            while (i + 1 < s.size() && s[i + 1] >= '0' && s[i + 1] <= '9') i++;
+            r += '#';
+        } else {
+            r += s[i];
+        }
+    }
+    return r;
+}
+
+static void io_log_falha(const std::string &path, uint32_t flags, const std::string &hp) {
+    const bool escrita = (flags & 3) != 1 || (flags & 0x0200);
+    if (log_detalhado() || escrita) {
+        logf("vitart: sceIoOpen(%s, 0x%x) falhou (%s)", path.c_str(), flags, hp.c_str());
+        return;
+    }
+    const std::string pasta = io_pasta(path);
+    uint32_t n;
+    {
+        std::lock_guard<std::mutex> lk(g_iolog_m);
+        n = ++g_io_falhas_total[pasta];
+        g_io_falhas_janela[pasta]++;
+    }
+    if (n <= 2)
+        logf("vitart: sceIoOpen(%s, 0x%x) falhou (%s)%s", path.c_str(), flags, hp.c_str(),
+             n == 2 ? "; as próximas falhas nesta pasta só entram na contagem" : "");
+}
+
+static void io_log_abriu(const std::string &path, uint32_t flags, uint32_t vfd) {
+    uint32_t n;
+    {
+        std::lock_guard<std::mutex> lk(g_iolog_m);
+        n = ++g_io_abertos[sem_numeros(path)];
+        if (n > 2) g_io_abertos_janela[sem_numeros(io_pasta(path))]++;
+    }
+    if (n <= 2 || log_detalhado()) logf("vitart: sceIoOpen(%s, 0x%x) -> 0x%x%s", path.c_str(), flags, vfd,
+                                        n == 2 && !log_detalhado() ? "; os próximos parecidos só entram na contagem" : "");
+}
+
+void io_resumo() {
+    if (log_detalhado()) return;
+    std::string falhas, abertos;
+    uint32_t nf = 0, na = 0;
+    {
+        std::lock_guard<std::mutex> lk(g_iolog_m);
+        for (auto &[pasta, n] : g_io_falhas_janela) nf += n, falhas += (falhas.empty() ? "" : ", ") + pasta + " " + std::to_string(n);
+        for (auto &[pasta, n] : g_io_abertos_janela) na += n, abertos += (abertos.empty() ? "" : ", ") + pasta + " " + std::to_string(n);
+        g_io_falhas_janela.clear();
+        g_io_abertos_janela.clear();
+    }
+    if (nf) logf("vitart: sceIoOpen nos últimos 10 s: %u tentativas sem arquivo (%s)", nf, falhas.c_str());
+    if (na) logf("vitart: sceIoOpen nos últimos 10 s: %u aberturas fora do log (%s)", na, abertos.c_str());
+}
+
 VT_HLE(sceIoOpen) {
     const std::string path = gstr(arg(ctx, 0));
     const uint32_t flags = arg(ctx, 1);
@@ -678,7 +756,7 @@ VT_HLE(sceIoOpen) {
     }
     const int fd = _open(hp.c_str(), of, _S_IREAD | _S_IWRITE);
     if (fd < 0) {
-        logf("vitart: sceIoOpen(%s, 0x%x) falhou (%s)", path.c_str(), flags, hp.c_str());
+        io_log_falha(path, flags, hp);
         return ret(ctx, (flags & 0x0800) && errno == EEXIST ? SCE_ERROR_ERRNO_EEXIST : SCE_ERROR_ERRNO_ENOENT);
     }
     const std::lock_guard<std::mutex> lock(g_files_mutex);
@@ -697,7 +775,7 @@ VT_HLE(sceIoOpen) {
         video_hd_open(path, hd[2], hd[7], hd[8], 0, 0);
     }
     g_files[vfd].skip_gen = g_skip_gen.load();
-    logf("vitart: sceIoOpen(%s, 0x%x) -> 0x%x", path.c_str(), flags, vfd);
+    io_log_abriu(path, flags, vfd);
     if (path.rfind("addcont0:", 0) == 0) { // registro das DLCs: quanto tempo o jogo leva para montar os pacotes
         static auto t0 = std::chrono::steady_clock::now();
         static int n = 0;
@@ -877,7 +955,7 @@ VT_HLE(sceIoWrite) {
     if (fd == 1 || fd == 2) {
         std::string s(ptr<char>(arg(ctx, 1)), arg(ctx, 2));
         while (!s.empty() && s.back() == '\n') s.pop_back();
-        logf("[jogo] %s", s.c_str());
+        log_jogo(s);
         if (s.find("Could not allocate voice") != std::string::npos) ngs_voice_pressure(); // hle_ngs.cpp
         return ret(ctx, arg(ctx, 2));
     }
@@ -1094,7 +1172,7 @@ std::string guest_vformat(uint32_t fmt, uint32_t ap) {
 VT_HLE(sceClibPrintf) {
     std::string s = guest_format(ctx, 0);
     while (!s.empty() && s.back() == '\n') s.pop_back();
-    logf("[jogo] %s", s.c_str());
+    log_jogo(s);
     if (s.find("Could not allocate voice") != std::string::npos) ngs_voice_pressure(); // hle_ngs.cpp
     ret(ctx, (uint32_t)s.size());
 }
