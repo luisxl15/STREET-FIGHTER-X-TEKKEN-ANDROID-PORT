@@ -3290,17 +3290,28 @@ void run_post(Target &t) {
     // só os passes cujo resultado o final usa (p11): raios de luz, bloom/oclusão, cor desfocada do DOF e o céu
     const bool raios = cfg.shafts > 0 && sun_vis, usaA = cfg.bloom > 0 || pp.p[0][2] > 0, usaC = pp.p[4][0] > 0 || raios;
     set4(11, raios ? 1.f : 0.f, usaA ? 1.f : 0.f, usaC ? 1.f : 0.f, cfg.shafts > 0 ? 1.f : 0.f);
+    // Só o DOF (o desfoque do SFxT, sem bloom, oclusão nem raios): a cor desfocada em 1/4 da resolução, com metade do
+    // passo em texels (o mesmo raio na tela). É o fundo já borrado, a diferença não aparece, e o prep e os dois
+    // desfoques caem para 1/4 dos pixels: no Adreno 650 em 2x eram 2,9 ms dos 18 do quadro. VITART_DOF_MEIO=1 volta
+    // à meia resolução (comparação).
+    static const bool dof_meio = getenv("VITART_DOF_MEIO") && *getenv("VITART_DOF_MEIO") == '1';
+    uint32_t gw2 = (uint32_t)hw, gh2 = (uint32_t)hh;
+    if (usaC && !usaA && !raios && !dof_meio) {
+        gw2 = (w + 3) / 4, gh2 = (h + 3) / 4;
+        pp.p[3][0] = (float)gw2, pp.p[3][1] = (float)gh2;
+        pp.p[4][3] = 0.625f * rs;
+    }
     if (marca) pt_marca(5); // cópias e barreiras até aqui
     // bloom, AO, cor e céu: o post_prep só grava uA (p11.y) e uC (p11.z) e o final só lê esses (e o uD dos raios);
     // só com o contorno ligado (o SFxT) ele calculava a meia resolução inteira sem gravar nada
-    if (usaA || usaC || raios) run(0, (uint32_t)hw, (uint32_t)hh);
+    if (usaA || usaC || raios) run(0, gw2, gh2);
     if (usaA || usaC) {
         // post_blur.comp: grupos de 64 pixels seguidos na direção do desfoque (a faixa vai para a memória compartilhada)
         auto blur = [&](bool vert) {
             pp.p[2][3] = vert ? 1.f : 0.f;
             vkCmdBindPipeline(g_cmd, VK_PIPELINE_BIND_POINT_COMPUTE, g_post_pipe[1]);
             vkCmdPushConstants(g_cmd, g_post_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof pp, &pp);
-            const uint32_t w2 = (uint32_t)hw, h2 = (uint32_t)hh;
+            const uint32_t w2 = gw2, h2 = gh2;
             vkCmdDispatch(g_cmd, vert ? w2 : (w2 + 63) / 64, vert ? (h2 + 63) / 64 : h2, 1);
             compute_barrier();
             if (marca) pt_marca(1);

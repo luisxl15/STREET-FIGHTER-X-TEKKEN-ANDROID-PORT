@@ -28,10 +28,20 @@ float ao_ring(ivec2 f, vec3 P, vec3 N, float R, float ang0, int NS) {
 void main() {
     ivec2 h = ivec2(gl_GlobalInvocationID.xy);
     if (h.x >= int(pc.p3.x) || h.y >= int(pc.p3.y)) return;
-    ivec2 f = h * 2;
-    vec2 uv = (vec2(f) + 1.0) / pc.p2.yz;
+    // 1/4 da resolução (só o DOF ligado, gxm_vk.cpp run_post): p3.xy é a grade de trabalho; cada texel cobre 4x4
+    // pixels e a cor sai da média de 4 leituras bilineares (cada uma já soma 2x2)
+    bool quarto = int(pc.p3.x) * 3 < int(pc.p2.y);
+    ivec2 f = h * (quarto ? 4 : 2);
+    vec2 uv = (vec2(f) + (quarto ? 2.0 : 1.0)) / pc.p2.yz;
 
-    vec3 c = srgb_to_lin(textureLod(uColor, uv, 0.0).rgb);
+    vec3 c;
+    if (quarto) {
+        vec2 t = 1.0 / pc.p2.yz;
+        c = 0.25 * (srgb_to_lin(textureLod(uColor, uv + t * vec2(-1.0, -1.0), 0.0).rgb) +
+                    srgb_to_lin(textureLod(uColor, uv + t * vec2(1.0, -1.0), 0.0).rgb) +
+                    srgb_to_lin(textureLod(uColor, uv + t * vec2(-1.0, 1.0), 0.0).rgb) +
+                    srgb_to_lin(textureLod(uColor, uv + t * vec2(1.0, 1.0), 0.0).rgb));
+    } else c = srgb_to_lin(textureLod(uColor, uv, 0.0).rgb);
     float l = lum(c), thr = pc.p0.w, knee = thr * 0.5;
     float soft = clamp(l - thr + knee, 0.0, 2.0 * knee);
     soft = soft * soft / (4.0 * knee + 1e-4);
