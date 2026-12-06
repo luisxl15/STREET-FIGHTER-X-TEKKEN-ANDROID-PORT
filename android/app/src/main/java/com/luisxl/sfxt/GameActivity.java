@@ -703,6 +703,26 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
 
     // Faixa fixa embaixo do painel, só no Android: o aviso anti-reupload vem do nativo (cifrado), passado em `aviso`.
     @SuppressWarnings("unused")
+    // Tamanho de letra para o texto caber em max (nunca maior que tam; as traduções têm larguras bem diferentes).
+    static void cabe(Paint p, String s, float max, float tam) {
+        p.setTextSize(tam);
+        float l = p.measureText(s);
+        if (l > max && l > 0) p.setTextSize(tam * max / l);
+    }
+
+    // Quantas linhas a quebra por palavra da dica do menu usa com a letra atual.
+    static int linhas(Paint p, String s, float max) {
+        int n = 0;
+        while (!s.isEmpty()) {
+            int q = p.breakText(s, true, max, null);
+            if (q < s.length()) { int sp = s.lastIndexOf(' ', q); if (sp > 0) q = sp; }
+            if (q <= 0) q = 1;
+            s = s.substring(q).trim();
+            n++;
+        }
+        return n;
+    }
+
     static int[] renderMenu(String titulo, String[] nomes, String[] valores, String dica, String aviso, int sel, int alturaTela) {
         // No estilo das telas de menu do SFxT (igual ao painel do PC, trophy_banner.cpp): título grande em branco
         // com a faixa dourada embaixo, faixa dourada no item escolhido com texto escuro, valores entre setas laranja,
@@ -756,7 +776,9 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             float base = yItens + linha * i + linha / 2f - (fm.ascent + fm.descent) / 2f;
             p.setColor(s_ ? 0xFF180E06 : 0xFFFFFFFF);
             p.setTextAlign(Paint.Align.LEFT);
+            cabe(p, nomes[i], xa - 10 * k - pad, 22 * k);
             c.drawText(nomes[i], pad, base, p);
+            p.setTextSize(22 * k);
             if (valores[i] == null || valores[i].isEmpty()) continue;
             p.setColor(s_ ? 0xFF962800 : 0xFFFF781E);
             c.drawText("◀", xa, base, p);
@@ -764,14 +786,18 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             c.drawText("▶", xb, base, p);
             p.setColor(s_ ? 0xFF180E06 : 0xFFFFFFFF);
             p.setTextAlign(Paint.Align.CENTER);
+            cabe(p, valores[i], xb - xa - 52 * k, 22 * k);
             c.drawText(valores[i], (xa + xb) / 2f, base, p);
+            p.setTextSize(22 * k);
         }
         p.setTextAlign(Paint.Align.LEFT);
         p.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL));
-        p.setTextSize(15.5f * k);
         p.setColor(0xFFEBEBF0);
         float max = w - 2 * pad - 10 * k, yy = yDica + friso + 24 * k;
         String resto = dica == null ? "" : dica.trim();
+        float tam = 15.5f;
+        for (; tam > 12.5f; tam -= 0.5f) { p.setTextSize(tam * k); if (linhas(p, resto, max) <= 2) break; }
+        p.setTextSize(tam * k);
         for (int l = 0; l < 2 && !resto.isEmpty(); l++) {
             int n = p.breakText(resto, true, max, null);
             if (n < resto.length()) { int sp = resto.lastIndexOf(' ', n); if (sp > 0) n = sp; }
@@ -780,6 +806,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             yy += 19 * k;
         }
         p.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD));
+        p.setTextSize(15.5f * k);
         p.setColor(0xFFFFC94A);
         resto = aviso == null ? "" : aviso.trim();
         yy = yAviso + friso + 22 * k;
