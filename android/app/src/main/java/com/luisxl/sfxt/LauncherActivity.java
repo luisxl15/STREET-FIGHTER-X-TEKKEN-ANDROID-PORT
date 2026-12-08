@@ -166,6 +166,7 @@ public final class LauncherActivity extends Activity {
     }
 
     void jogar(String principal) {
+        if (!Seguranca.integro(this)) { tela.mostrarAdulterado(); return; } // assinatura não confere: não abre o jogo
         Intent i = new Intent(this, GameActivity.class);
         i.putExtra(GameActivity.EXTRA_PRINCIPAL, principal);
         // tarefa nova: a GameActivity é singleTask e, sem isso, o Android reabria a antiga com o pedido antigo
@@ -645,6 +646,7 @@ public final class LauncherActivity extends Activity {
         }
 
         private void iniciarInstalacao() {
+            if (!Seguranca.integro(act)) { mostrarAdulterado(); return; } // APK reassinado: não instala o jogo
             if (rodandoInst) { cancelarInst = true; Toast.makeText(act, Tr.t("Cancelando..."), Toast.LENGTH_SHORT).show(); return; }
             if (buscandoAtu || baixandoExtra) { Toast.makeText(act, Tr.t("Espere o download terminar"), Toast.LENGTH_SHORT).show(); return; }
             if (pkgEscolhido == null || rifEscolhido == null) {
@@ -1014,6 +1016,7 @@ public final class LauncherActivity extends Activity {
         protected void onDraw(Canvas c) {
             int w = getWidth(), h = getHeight();
             Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+            if (adulterado) { desenharAdulterado(c, w, h); return; }
             if (aberturaT >= 0) { abertura(c, w, h); return; }
             // o fundo (arte, luz, véus, granulado) vai para o vidro: os painéis mostram ele desfocado
             Canvas f = vidroReal.comecar(c, w, h);
@@ -2863,9 +2866,44 @@ public final class LauncherActivity extends Activity {
 
         // ---------------------------------------------------------------- abertura
         // 1) o PS Vita animado no fundo azul com "Port feito e mantido exclusivamente por Luis Santos" (0 a 10,5 s);
-        // 2) tela preta com o aviso contra cópias (de 3,5 s até FIM_AVISO, toque pula depois de 0,8 s na tela);
-        // 3) fade para o lançador. Toque no logo vai direto ao aviso.
-        private static final float FIM_LOGO = 10.5f, INICIO_AVISO = 10.8f, FIM_AVISO = 18.8f, SAIDA = 0.5f;
+        // 2) tela preta com o aviso contra cópias (toque pula depois de 0,8 s na tela);
+        // 3) tela de 3 s com a imagem de alerta no preto; 4) fade para o lançador. Toque no logo adianta.
+        private static final float FIM_LOGO = 10.5f, INICIO_AVISO = 10.8f, FIM_AVISO = 18.8f, INICIO_IMG = 19.1f,
+                FIM_IMG = 22.1f, SAIDA = 0.5f; // INICIO_IMG..FIM_IMG = 3,0 s na tela da imagem
+        private Bitmap imgAviso;
+        private boolean imgAvisoLido;
+        private boolean adulterado; // assinatura não confere: tela de bloqueio por cima de tudo
+
+        void mostrarAdulterado() {
+            adulterado = true;
+            invalidate();
+        }
+
+        // Bloqueio em tela cheia: vermelho, a imagem e a mensagem. Cobre tudo e não deixa jogar; impossível de
+        // confundir com um aviso comum do app.
+        private void desenharAdulterado(Canvas c, int w, int h) {
+            c.drawColor(0xFF2A0404);
+            Bitmap bm = imagemAviso();
+            float yBase = h * 0.5f;
+            if (bm != null && bm.getWidth() > 0) {
+                float maxW = Math.min(w - 2 * margem(), 460 * dp), maxH = h * 0.46f;
+                float s = Math.min(maxW / bm.getWidth(), maxH / bm.getHeight());
+                float iw = bm.getWidth() * s, ih = bm.getHeight() * s, ix = (w - iw) / 2f, iy = yBase - ih - 6 * dp;
+                c.drawBitmap(bm, null, new RectF(ix, iy, ix + iw, iy + ih), new Paint(Paint.FILTER_BITMAP_FLAG));
+            }
+            android.text.TextPaint tp = new android.text.TextPaint(Paint.ANTI_ALIAS_FLAG);
+            tp.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            tp.setTextSize(Math.min(19 * dp, h * 0.046f));
+            tp.setColor(0xFFFFFFFF);
+            String msg = Seguranca.adulteradoMsg(act);
+            int largura = (int) Math.min(w - 2 * margem(), 620 * dp);
+            android.text.StaticLayout lay = android.text.StaticLayout.Builder.obtain(msg, 0, msg.length(), tp, largura)
+                    .setAlignment(android.text.Layout.Alignment.ALIGN_CENTER).setLineSpacing(0, 1.3f).build();
+            c.save();
+            c.translate((w - largura) / 2f, yBase + 16 * dp);
+            lay.draw(c);
+            c.restore();
+        }
 
         void comecarAbertura() {
             aberturaT = 0;
@@ -2874,13 +2912,14 @@ public final class LauncherActivity extends Activity {
 
         private void avancarAbertura(float dt) {
             aberturaT += dt;
-            if (aberturaT >= FIM_AVISO + SAIDA) aberturaT = -1;
+            if (aberturaT >= FIM_IMG + SAIDA) aberturaT = -1;
         }
 
         private void pularAbertura() {
             if (aberturaT < 0) return;
             if (aberturaT < FIM_LOGO) aberturaT = FIM_LOGO;
             else if (aberturaT >= INICIO_AVISO + 0.8f && aberturaT < FIM_AVISO) aberturaT = FIM_AVISO;
+            else if (aberturaT >= INICIO_IMG + 0.8f && aberturaT < FIM_IMG) aberturaT = FIM_IMG;
             invalidate();
         }
 
@@ -2894,16 +2933,24 @@ public final class LauncherActivity extends Activity {
             float T = aberturaT;
             if (T < FIM_LOGO) { aberturaVita(c, w, h, T); return; }
             if (T < INICIO_AVISO) return;
-            float a = Math.min(1f, (T - INICIO_AVISO) / 0.6f);
-            if (T > FIM_AVISO) a = Math.max(0f, 1f - (T - FIM_AVISO) / SAIDA);
-            a = suave(a);
+            if (T < INICIO_IMG) { // aviso de texto (entra em 0,6 s e sai nos 0,4 s finais, para o preto)
+                float a = Math.min((T - INICIO_AVISO) / 0.6f, (FIM_AVISO - T) / 0.4f);
+                if (a > 0f) telaAviso(c, w, h, suave(Math.min(1f, a)), T);
+                return;
+            }
+            // tela da imagem (entra em 0,6 s; sai no SAIDA final para o lançador)
+            float b = T > FIM_IMG ? Math.max(0f, 1f - (T - FIM_IMG) / SAIDA) : Math.min(1f, (T - INICIO_IMG) / 0.6f);
+            telaImagem(c, w, h, suave(Math.max(0f, b)));
+        }
+
+        // aviso inicial contra cópias
+        private void telaAviso(Canvas c, int w, int h, float a, float T) {
             // a letra do sistema do PS Vita não é livre: a Roboto Light é a mais parecida que o Android já traz
             android.text.TextPaint tp = new android.text.TextPaint(Paint.ANTI_ALIAS_FLAG);
             tp.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
             tp.setTextSize(Math.min(19 * dp, h * 0.05f));
             tp.setColor(comAlfa(0xFFFFFFFF, a));
-            String texto = Tr.t("Se você baixou em qualquer outro lugar fora do repositório oficial do GitHub, CUIDADO: pode conter vírus!")
-                    + "\n\n" + Tr.t("Não confie em APKVISION e em canais do YouTube que disponibilizam links com propagandas em sites duvidosos.");
+            String texto = Seguranca.aviso1(act) + "\n\n" + Seguranca.aviso2(act);
             int largura = (int) Math.min(w - 2 * margem(), 640 * dp);
             android.text.StaticLayout lay = android.text.StaticLayout.Builder.obtain(texto, 0, texto.length(), tp, largura)
                     .setAlignment(android.text.Layout.Alignment.ALIGN_CENTER).setLineSpacing(0, 1.3f).build();
@@ -2917,11 +2964,46 @@ public final class LauncherActivity extends Activity {
             rod.setTextAlign(Paint.Align.CENTER);
             rod.setTextSize(13 * dp);
             rod.setColor(comAlfa(0xB3FFFFFF, a));
-            c.drawText("github.com/luisxl15", w / 2f, y + lay.getHeight() + 34 * dp, rod);
-            if (T > INICIO_AVISO + 0.8f) {
-                rod.setColor(comAlfa(0x73FFFFFF, a * (0.6f + 0.4f * (float) Math.sin(t * 3))));
-                c.drawText(Tr.t("Toque para continuar"), w / 2f, h - 30 * dp, rod);
+            c.drawText(Seguranca.rodape(act), w / 2f, y + lay.getHeight() + 34 * dp, rod);
+            if (T > INICIO_AVISO + 0.8f) dicaToque(c, w, h, a);
+        }
+
+        // imagem de alerta; sem ela, fica só o fundo preto
+        private Bitmap imagemAviso() {
+            if (!imgAvisoLido) {
+                imgAvisoLido = true;
+                try {
+                    byte[] png = Seguranca.imagemBytes(act);
+                    if (png != null) imgAviso = BitmapFactory.decodeByteArray(png, 0, png.length);
+                } catch (Exception ignorada) {
+                    // sem a imagem: só o preto
+                }
             }
+            return imgAviso;
+        }
+
+        // tela de 3 s depois do aviso: só a imagem de alerta (já vem com fundo preto) centralizada no preto
+        private void telaImagem(Canvas c, int w, int h, float a) {
+            Bitmap bm = imagemAviso();
+            if (bm != null && bm.getWidth() > 0) {
+                float maxW = w - 2 * margem(), maxH = h * 0.82f;
+                float s = Math.min(maxW / bm.getWidth(), maxH / bm.getHeight());
+                float iw = bm.getWidth() * s, ih = bm.getHeight() * s;
+                float ix = (w - iw) / 2f, iy = (h - ih) / 2f;
+                Paint ip = new Paint(Paint.FILTER_BITMAP_FLAG);
+                ip.setAlpha(Math.round(255 * a));
+                c.drawBitmap(bm, null, new RectF(ix, iy, ix + iw, iy + ih), ip);
+            }
+            if (aberturaT > INICIO_IMG + 0.8f) dicaToque(c, w, h, a);
+        }
+
+        private void dicaToque(Canvas c, int w, int h, float a) {
+            Paint rod = new Paint(Paint.ANTI_ALIAS_FLAG);
+            rod.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
+            rod.setTextAlign(Paint.Align.CENTER);
+            rod.setTextSize(13 * dp);
+            rod.setColor(comAlfa(0x73FFFFFF, a * (0.6f + 0.4f * (float) Math.sin(t * 3))));
+            c.drawText(Tr.t("Toque para continuar"), w / 2f, h - 30 * dp, rod);
         }
 
         // ---------------------------------------------------------------- a animação do PS Vita (primeira parte da abertura)
@@ -3484,6 +3566,7 @@ public final class LauncherActivity extends Activity {
 
         @Override
         public boolean onTouchEvent(MotionEvent e) {
+            if (adulterado) return true; // tela de bloqueio: consome tudo, não dá para sair nem jogar
             usandoControle = false; // o aro de foco some com o dedo
             if (e.getActionMasked() == MotionEvent.ACTION_DOWN && !painel()) {
                 apertado = -1;

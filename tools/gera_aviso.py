@@ -14,10 +14,10 @@ AVISO_PT = ("Não confie em APKVISION e Youtubers que colocam o jogo em sites co
             "baixe somente no GITHUB.")
 AVISO_EN = ("Don't trust APKVISION or YouTubers who put the game on sites full of ads, "
             "download it only from GITHUB.")
-ADULT_PT = ("ESTE APK FOI ADULTERADO. A assinatura não confere. Baixe o original, de graça, somente no GITHUB. "
-            "APKVISION e sites com propagandas mexem no jogo.")
-ADULT_EN = ("THIS APK HAS BEEN TAMPERED WITH. The signature doesn't match. Get the original, for free, only from "
-            "GITHUB. APKVISION and ad-ridden sites alter the game.")
+ADULT_PT = ("ESTE APK FOI ADULTERADO — NÃO É SEGURO. A assinatura não confere. NÃO CONFIE NO APKVISION nem em "
+            "quem distribui por lá: DESINSTALE AGORA e baixe o original, de graça, só no GITHUB (github.com/luisxl15).")
+ADULT_EN = ("THIS APK HAS BEEN TAMPERED WITH — NOT SAFE. The signature doesn't match. DO NOT TRUST APKVISION or "
+            "anyone sharing it there: UNINSTALL NOW and get the original, free, only from GITHUB (github.com/luisxl15).")
 
 # Chave XOR fixa (16 bytes). Com a máscara por posição, dois textos iguais não geram bytes iguais.
 KEY = bytes([0x9D, 0x3B, 0xA7, 0x51, 0xE2, 0x6C, 0x18, 0xF4, 0x83, 0x2A, 0xC7, 0x5E, 0xB9, 0x40, 0xD1, 0x76])

@@ -32,7 +32,8 @@ std::string aviso_painel() {
     const bool pt = ini_language() == "pt-BR";
     if (apk_assinatura_ok())
         return pt ? deobf(NOTICE_AVISO_PT, sizeof NOTICE_AVISO_PT) : deobf(NOTICE_AVISO_EN, sizeof NOTICE_AVISO_EN);
-    return pt ? deobf(NOTICE_ADULT_PT, sizeof NOTICE_ADULT_PT) : deobf(NOTICE_ADULT_EN, sizeof NOTICE_ADULT_EN);
+    // marcador \x01: o lado Android pinta a faixa em vermelho de alerta (GameActivity.renderMenu)
+    return "\x01" + (pt ? deobf(NOTICE_ADULT_PT, sizeof NOTICE_ADULT_PT) : deobf(NOTICE_ADULT_EN, sizeof NOTICE_ADULT_EN));
 }
 
 } // namespace vt

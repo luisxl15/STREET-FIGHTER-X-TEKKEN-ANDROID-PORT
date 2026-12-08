@@ -24,6 +24,7 @@
 #include <vector>
 
 int vitart_main(int argc, char **argv); // core.cpp
+namespace vt { bool apk_assinatura_ok(); } // definido mais abaixo (verificação de assinatura do APK)
 
 namespace {
 
@@ -295,6 +296,9 @@ JF(nativeStart)(JNIEnv *e, jclass cls, jobjectArray args, jstring cwd) {
         std::vector<char *> av;
         for (std::string &s : *a) av.push_back(s.data());
         av.push_back(nullptr);
+        // Backstop de integridade (falha fechada): o Java já barrou na Activity; aqui, se a assinatura foi lida e NÃO
+        // bate com o pino, o jogo não roda. Assinatura ilegível não derruba a versão legítima (o Java já conferiu).
+        if (!vt::apk_assinatura_ok()) _exit(0);
         const int r = vitart_main((int)a->size(), av.data());
         vt::logf("vitart: o jogo terminou (%d)", r);
         call_static_void("onGameExit", "(Ljava/lang/String;)V", nullptr);

@@ -147,6 +147,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             return;
         }
         ativa = this;
+        // confere a instalação antes de carregar o jogo
+        if (!Seguranca.integro(this)) { mostrarAdulterado(); return; }
         // driver Vulkan: o libvulkan.so do APK (runtime/vkshim) lê isto no próprio carregamento, que é o do vitart
         // (Drivers.paraJogo; a abertura conta para o teste de um driver novo)
         try {
@@ -840,9 +842,21 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         }
     }
 
-    // SHA-256 do certificado que assinou este APK (maiúsculo, sem ':'). O código nativo confere contra o pino embutido
-    // e, se não bater (APK reassinado por terceiros), troca o aviso por um de adulteração. O texto do aviso vem do
-    // nativo cifrado, não fica em claro aqui.
+    // Tela vermelha em cheio com a mensagem; não entra no jogo.
+    private void mostrarAdulterado() {
+        android.widget.TextView tv = new android.widget.TextView(this);
+        tv.setText(Seguranca.adulteradoMsg(this));
+        tv.setTextColor(0xFFFFFFFF);
+        tv.setBackgroundColor(0xFF2A0404);
+        tv.setGravity(android.view.Gravity.CENTER);
+        int pd = Math.round(28 * getResources().getDisplayMetrics().density);
+        tv.setPadding(pd, pd, pd, pd);
+        tv.setTextSize(20);
+        setContentView(tv);
+        telaCheia();
+    }
+
+    // SHA-256 do certificado que assinou este APK (maiúsculo, sem ':'), lido pelo código nativo.
     @SuppressWarnings("unused")
     static String certHash() {
         try {
@@ -861,7 +875,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         }
     }
 
-    // Faixa fixa embaixo do painel, só no Android: o aviso anti-reupload vem do nativo (cifrado), passado em `aviso`.
+    // Faixa fixa embaixo do painel, só no Android.
     @SuppressWarnings("unused")
     // Tamanho de letra para o texto caber em max (nunca maior que tam; as traduções têm larguras bem diferentes).
     static void cabe(Paint p, String s, float max, float tam) {
@@ -883,6 +897,21 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         return n;
     }
 
+    // Quebra o texto por palavra na largura max, até `limite` linhas (devolve o que couber). Usada pela faixa de aviso,
+    // que precisa mostrar a mensagem inteira (a de adulteração é longa) em vez de cortar em duas linhas fixas.
+    static java.util.List<String> quebrar(Paint p, String s, float max, int limite) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        s = s == null ? "" : s.trim();
+        while (!s.isEmpty() && out.size() < limite) {
+            int q = p.breakText(s, true, max, null);
+            if (q < s.length()) { int sp = s.lastIndexOf(' ', q); if (sp > 0) q = sp; }
+            if (q <= 0) q = 1;
+            out.add(s.substring(0, q).trim());
+            s = s.substring(q).trim();
+        }
+        return out;
+    }
+
     static int[] renderMenu(String titulo, String[] nomes, String[] valores, String dica, String aviso, int sel, int alturaTela) {
         // No estilo das telas de menu do SFxT (igual ao painel do PC, trophy_banner.cpp): título grande em branco
         // com a faixa dourada embaixo, faixa dourada no item escolhido com texto escuro, valores entre setas laranja,
@@ -891,8 +920,27 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         // unidades; sem o limite ele passava da tela e não aparecia)
         float k = Math.min(Math.max(0.75f, alturaTela / 544f), alturaTela * 0.94f / (196f + 36f * nomes.length));
         int w = Math.round(600 * k), pad = Math.round(22 * k), linha = Math.round(36 * k);
-        int tituloH = Math.round(62 * k), dicaH = Math.round(58 * k), avisoH = Math.round(56 * k);
+        int tituloH = Math.round(62 * k), dicaH = Math.round(58 * k);
         int yItens = tituloH + Math.round(10 * k);
+        // Faixa de aviso de baixo: encolhe a fonte e usa quantas linhas precisar (até 4) para o texto aparecer INTEIRO
+        // em qualquer resolução (antes cortava nas duas linhas fixas). Sem contexto, mostra o aviso normal.
+        GameActivity ctx = ativa;
+        boolean adulterado = ctx != null && !Seguranca.integro(ctx);
+        String avisoTxt = ctx == null ? "" : (adulterado ? Seguranca.adulteradoMsg(ctx) : Seguranca.avisoJogo(ctx));
+        avisoTxt = avisoTxt == null ? "" : avisoTxt.trim();
+        float avisoMax = w - 2 * pad - 10 * k;
+        Paint pa = new Paint(Paint.ANTI_ALIAS_FLAG);
+        pa.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD));
+        float avisoTam = 15.5f;
+        java.util.List<String> avisoLinhas;
+        for (; ; avisoTam -= 0.5f) {
+            pa.setTextSize(avisoTam * k);
+            avisoLinhas = quebrar(pa, avisoTxt, avisoMax, 8);
+            if (avisoLinhas.size() <= 4 || avisoTam <= 10.5f) break;
+        }
+        if (avisoLinhas.size() > 4) avisoLinhas = avisoLinhas.subList(0, 4);
+        int avisoNL = Math.max(1, avisoLinhas.size());
+        int avisoH = Math.round((16f + avisoNL * avisoTam * 1.35f + 12f) * k);
         int h = yItens + linha * nomes.length + Math.round(10 * k) + dicaH + avisoH, raio = Math.round(6 * k);
         float friso = Math.max(2f, 2 * k);
         Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
@@ -918,9 +966,10 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         float yAviso = h - avisoH;
         p.setColor(0xFF0D0D12);
         c.drawRect(0, yDica + friso, w, yAviso, p);
-        p.setColor(0xFFE2501C);
+        // adulteração: faixa em vermelho forte para não se confundir com um aviso comum do app
+        p.setColor(adulterado ? 0xFFFF2A1A : 0xFFE2501C);
         c.drawRect(0, yAviso, w, yAviso + friso, p);
-        p.setColor(0xFF2A0D08);
+        p.setColor(adulterado ? 0xFF3A0705 : 0xFF2A0D08);
         c.drawRect(0, yAviso + friso, w, h - friso, p);
         p.setTypeface(android.graphics.Typeface.create("sans-serif-black", android.graphics.Typeface.BOLD));
         p.setTextSize(33 * k);
@@ -965,18 +1014,11 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             resto = resto.substring(n).trim();
             yy += 19 * k;
         }
-        p.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD));
-        p.setTextSize(15.5f * k);
-        p.setColor(0xFFFFC94A);
-        resto = aviso == null ? "" : aviso.trim();
-        yy = yAviso + friso + 22 * k;
-        for (int l = 0; l < 2 && !resto.isEmpty(); l++) {
-            int n = p.breakText(resto, true, max, null);
-            if (n < resto.length()) { int sp = resto.lastIndexOf(' ', n); if (sp > 0) n = sp; }
-            c.drawText(resto.substring(0, n).trim(), pad + 10 * k, yy, p);
-            resto = resto.substring(n).trim();
-            yy += 19 * k;
-        }
+        pa.setColor(adulterado ? 0xFFFFE24A : 0xFFFFC94A);
+        pa.setTextSize(avisoTam * k);
+        float stepA = avisoTam * 1.35f * k;
+        yy = yAviso + friso + (avisoTam * 1.15f + 7f) * k;
+        for (String ln : avisoLinhas) { c.drawText(ln, pad + 10 * k, yy, pa); yy += stepA; }
         menuGeometria = new int[]{w, h, yItens, linha, nomes.length, Math.round(xa - 12 * k), Math.round(xb + 4 * k)};
         int[] out = new int[3 + w * h];
         out[0] = w; out[1] = h; out[2] = raio;
