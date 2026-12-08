@@ -98,6 +98,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     }
 
     private static GameActivity ativa;
+    private boolean bloqueado; // tela de bloqueio no lugar do jogo: a biblioteca nativa não foi carregada
     private ControlesView controles;
     private Monitor.MonitorView monitor;
     private Drivers.Driver driverDoJogo; // o driver Vulkan pedido ao shim (null = o do sistema), para o cabeçalho do log
@@ -148,7 +149,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         }
         ativa = this;
         // confere a instalação antes de carregar o jogo
-        if (!Seguranca.integro(this)) { mostrarAdulterado(); return; }
+        if (!Seguranca.integro(this)) { bloqueado = true; mostrarAdulterado(); return; }
         // driver Vulkan: o libvulkan.so do APK (runtime/vkshim) lê isto no próprio carregamento, que é o do vitart
         // (Drivers.paraJogo; a abertura conta para o teste de um driver novo)
         try {
@@ -461,12 +462,12 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     @Override
     protected void onResume() {
         super.onResume();
-        nativeVisible(true);
+        if (!bloqueado) nativeVisible(true);
     }
 
     @Override
     protected void onPause() {
-        nativeVisible(false);
+        if (!bloqueado) nativeVisible(false);
         super.onPause();
     }
 
@@ -663,6 +664,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent e) {
+        if (bloqueado) return super.dispatchKeyEvent(e);
         int k = e.getKeyCode();
         if (k == KeyEvent.KEYCODE_VOLUME_UP || k == KeyEvent.KEYCODE_VOLUME_DOWN || k == KeyEvent.KEYCODE_VOLUME_MUTE)
             return super.dispatchKeyEvent(e);
@@ -756,6 +758,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
 
     @Override
     public boolean dispatchGenericMotionEvent(MotionEvent e) {
+        if (bloqueado) return super.dispatchGenericMotionEvent(e);
         if (doControle(e.getDevice()) && e.getAction() == MotionEvent.ACTION_MOVE && controles != null && controles.menuAberto()) {
             eixosNoMenu(e);
             return true;
