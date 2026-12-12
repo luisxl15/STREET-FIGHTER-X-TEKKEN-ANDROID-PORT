@@ -57,6 +57,7 @@ struct VertexAttr {
 struct Draw {
     uint32_t prim = 0, cull = 0;
     uint32_t fs_cube_mask = 0; // bindings que o fragmento amostra como cubo
+    bool video = false; // amostra textura linear com passo (tipo 6): o vídeo Bink
     uint8_t face = 0;        // 0 os dois lados; 1 só a frente; 2 só o verso (profundidade diferente por lado)
     bool has_blend = false;
     uint32_t blend = 0;     // SceGxmBlendInfo
